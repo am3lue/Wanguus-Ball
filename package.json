@@ -1,0 +1,33 @@
+{
+  "name": "wanguus-ball",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Wanguu's Ball — a hand-gesture sphere of 1,000 blue balls. A Christmas present for Francis Masanja Manane, created by Anna Paulo Massawe.",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 0.0.0.0",
+    "test": "vitest run",
+    "assets": "node scripts/setup-assets.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/geist-mono": "^5.3.1",
+    "@fontsource/instrument-serif": "^5.3.1",
+    "@mediapipe/tasks-vision": "^1.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@types/three": "^0.187.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "playwright-core": "^1.66.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}
