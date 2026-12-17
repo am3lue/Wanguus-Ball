@@ -1,23 +1,11 @@
 {
   "version": 2,
-  "builds": [
-    {
-      "src": "package.json",
-      "use": "@vercel/static-build",
-      "config": {
-        "distDir": "dist"
-      }
-    }
-  ],
   "routes": [
-    // Serve Vite asset files (JS/CSS/etc.) directly with long caching, so the
-    // SPA fallback below never intercepts them.
+    // Serve Vite asset files (JS/CSS/etc.) directly with proper MIME types + long cache,
+    // so the SPA fallback below never intercepts them.
     { "src": "/assets/(.*)", "headers": { "cache-control": "public, max-age=31536000, immutable" } },
-    // SPA fallback: every other route serves index.html so client-side
-    // routing (e.g. direct refresh on /play) works.
+    // SPA fallback: every other route serves index.html so client-side routing
+    // (e.g. direct refresh on /play) works.
     { "src": "/(.*)", "dest": "/index.html" }
-  ],
-  "env": {
-    "VITE_BUILD_COMMAND": "tsc --noEmit && vite build"
-  }
+  ]
 }
