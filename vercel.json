@@ -1,11 +1,17 @@
 {
   "version": 2,
   "routes": [
-    // Serve Vite asset files (JS/CSS/etc.) directly with proper MIME types + long cache,
-    // so the SPA fallback below never intercepts them.
+    // Vite-built JS/CSS assets
     { "src": "/assets/(.*)", "headers": { "cache-control": "public, max-age=31536000, immutable" } },
-    // SPA fallback: every other route serves index.html so client-side routing
-    // (e.g. direct refresh on /play) works.
+    // MediaPipe self-hosted model + WASM glue (must be served with correct MIME types, not HTML)
+    { "src": "/mediapipe/(.*)", "headers": { "cache-control": "public, max-age=31536000, immutable" } },
+    // Open graph image
+    { "src": "/og/(.*)", "headers": { "cache-control": "public, max-age=31536000, immutable" } },
+    // Favicon and static docs
+    { "src": "/favicon.svg", "headers": { "cache-control": "public, max-age=31536000, immutable" } },
+    { "src": "/third-party-notices.txt", "headers": { "cache-control": "public, max-age=31536000, immutable" } },
+    // SPA fallback: serve index.html for every other route so client-side
+    // routing (direct refresh on /play) works without a server.
     { "src": "/(.*)", "dest": "/index.html" }
   ]
 }
