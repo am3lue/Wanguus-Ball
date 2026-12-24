@@ -17,6 +17,7 @@ import {
 import { createSwordGeometry } from './sword';
 import { treePalette, XMAS_HALO_GOLD, XMAS_NIGHT_RGB } from './xmas';
 import { mulberry32 } from './fibonacci';
+import { TreeScene } from './treeScene';
 
 export type View = 'landing' | 'play';
 
@@ -74,6 +75,7 @@ export class OrbEngine {
   private readonly haloMat: THREE.ShaderMaterial;
   private readonly ring: THREE.Mesh;
   private readonly ringMat: THREE.ShaderMaterial;
+  private readonly treeScene: TreeScene;
 
   private raf = 0;
   private last = 0;
@@ -237,6 +239,10 @@ export class OrbEngine {
     this.ring.frustumCulled = false;
     this.scene.add(this.ring);
 
+    // --- Christmas tree scenery (needle sprigs, bark trunk, star, snow floor)
+    this.treeScene = new TreeScene();
+    this.scene.add(this.treeScene.group);
+
     // --- post-processing
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
@@ -337,6 +343,7 @@ export class OrbEngine {
     document.removeEventListener('visibilitychange', this.onVisibility);
     this.canvas.removeEventListener('webglcontextlost', this.onWebglLost as EventListener);
     this.canvas.removeEventListener('webglcontextrestored', this.onWebglRestored);
+    this.treeScene.dispose();
     this.scene.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
       if (mesh.geometry) mesh.geometry.dispose();
@@ -731,7 +738,7 @@ export class OrbEngine {
     intensity *= 1 - 0.72 * sim.chaosBlend;
     // Warm, quiet Christmas glow behind the tree while it stands.
     if (treeBlend > 0.001) {
-      const treeGlow = this.reducedMotion ? 0.15 : 0.15 + 0.025 * Math.sin(this.time * 1.8);
+      const treeGlow = this.reducedMotion ? 0.12 : 0.12 + 0.02 * Math.sin(this.time * 1.8);
       intensity = intensity * (1 - treeBlend * 0.75) + treeGlow * treeBlend;
     }
     this.haloMat.uniforms.uIntensity.value = intensity;
@@ -777,6 +784,9 @@ export class OrbEngine {
     strength *= (1 - 0.65 * sim.chaosBlend) * (1 - 0.55 * swordBlend) * (1 - 0.42 * treeBlend);
     this.bloom.strength = this.reducedMotion ? Math.min(strength, 0.22) : strength;
     this.bloom.enabled = this.quality < 2;
+
+    // ---- tree scenery: needles, bark trunk, gold star + flare, snow floor
+    this.treeScene.update(sim, this.xmasSky, paletteTime, dt);
   }
 
   /**

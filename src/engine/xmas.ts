@@ -31,8 +31,8 @@ export const XMAS_LIGHT_COLORS: ReadonlyArray<LinearRGB> = [
   hex('#FF9F1C'), // tangerine
 ];
 
-export const TREE_GREEN_DARK: LinearRGB = hex('#0E6B42');
-export const TREE_GREEN_MID: LinearRGB = hex('#22A566');
+export const TREE_GREEN_DARK: LinearRGB = hex('#0A4A2C');
+export const TREE_GREEN_MID: LinearRGB = hex('#1B8A52');
 export const TREE_TRUNK_BROWN: LinearRGB = hex('#8A552B');
 export const TREE_STAR_GOLD: LinearRGB = hex('#FFE08A');
 export const XMAS_HALO_GOLD: LinearRGB = hex('#FFC65C');
@@ -320,7 +320,7 @@ export function treePalette(
     energy = 0.5 + 0.4 * tw;
   } else if (kind === TREE_TRUNK) {
     const m = mix(hexDarkTrunk(), TREE_TRUNK_BROWN, Math.min(1, Math.max(0, tint)));
-    const s = 0.7 + 0.35 * tint;
+    const s = 0.55 + 0.25 * tint;
     r = m[0] * s; g = m[1] * s; b = m[2] * s;
     energy = 0.06;
   } else {
