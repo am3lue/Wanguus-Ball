@@ -11,6 +11,8 @@ const initial: EngineTelemetry = {
   burstKind: null,
   flowBlend: 0,
   chaosBlend: 0,
+  treeBlend: 0,
+  christmas: false,
   fps: 60,
   meanExcitation: 0,
   quality: 0,
@@ -38,4 +40,13 @@ export const telemetryStore = new TelemetryStore();
 
 export function useTelemetry(): EngineTelemetry {
   return useSyncExternalStore(telemetryStore.subscribe, telemetryStore.get, telemetryStore.get);
+}
+
+/** Selects only the boolean that flips when the Christmas tree arrives/resets. */
+export function useChristmas(): boolean {
+  return useSyncExternalStore(
+    telemetryStore.subscribe,
+    () => telemetryStore.get().christmas,
+    () => false,
+  );
 }

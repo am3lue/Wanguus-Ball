@@ -30,6 +30,8 @@ export const ZETA_FLUID = 0.6;
 export const K_CHAOS = 1.0;
 export const ZETA_CHAOS = 0.5;
 export const K_SPREAD = 8;
+export const K_TREE = 24;
+export const ZETA_TREE = 0.9;
 export const K_BLEND_RATE = 1 / 0.35;
 
 // Burst
@@ -67,6 +69,6 @@ export const K_WALL = 80;
 export const C_WALL = 14;
 
 // Modes
-export type Mode = 'REST' | 'CHARGE' | 'FLUID' | 'CHAOS' | 'BURST' | 'SETTLE';
+export type Mode = 'REST' | 'CHARGE' | 'FLUID' | 'CHAOS' | 'BURST' | 'SETTLE' | 'TREE';
 export type BurstKind = 'BLAST' | 'SPREAD' | null;
 export type Gesture = 'NONE' | 'FIST' | 'PALM' | 'TWO' | 'DEVIL';

@@ -44,6 +44,10 @@ function statusText(status: TrackerStatus): string {
 }
 
 function promptFor(t: ReturnType<typeof useTelemetry>): string {
+  if (t.christmas) {
+    if (t.mode === 'CHAOS') return 'Chaos. The tree breaks loose.';
+    if (t.mode === 'TREE') return 'The tree is up. Only the horns work now — hold them for chaos.';
+  }
   if (t.burstKind === 'BLAST') return 'Release.';
   if (t.burstKind === 'SPREAD') return 'Scatter.';
   if (t.latched) return 'Charged. Open your palm.';
@@ -55,6 +59,7 @@ function promptFor(t: ReturnType<typeof useTelemetry>): string {
 }
 
 function stateLabel(t: ReturnType<typeof useTelemetry>): string {
+  if (t.christmas) return t.mode === 'CHAOS' ? 'Chaos' : 'Christmas tree';
   if (t.burstKind === 'BLAST') return 'Burst';
   if (t.burstKind === 'SPREAD') return 'Scatter';
   if (t.latched) return 'Charged — latch held';
@@ -78,6 +83,7 @@ export default function Play({
   onHome,
 }: PlayProps) {
   const telemetry = useTelemetry();
+  const christmas = telemetry.christmas;
   const [stage, setStageState] = useState<Stage>(initialFallback ? 'fallback' : 'gate');
   const [status, setStatus] = useState<TrackerStatus>(initialFallback ? 'stopped' : 'idle');
   const [error, setError] = useState<TrackerErrorInfo | null>(null);
@@ -90,6 +96,8 @@ export default function Play({
   const virtualRef = useRef<Gesture | null>(null);
   const palmTimerRef = useRef<number | null>(null);
   const previewVideoRef = useRef<HTMLVideoElement>(null);
+  const christmasRef = useRef(false);
+  christmasRef.current = christmas;
 
   const applyTelemetryBackend = useCallback(
     (label: string | undefined) => {
@@ -119,7 +127,7 @@ export default function Play({
   }, [engine]);
 
   const triggerPalm = useCallback(() => {
-    if (pausedRef.current) return;
+    if (pausedRef.current || christmasRef.current) return;
     if (virtualRef.current === 'PALM') return;
     virtualRef.current = 'PALM';
     engine?.setGesture('PALM');
@@ -243,6 +251,20 @@ export default function Play({
   }, [previewOn, status, stage, cameraGeneration]);
 
   // ------------------------------------------------------------- keyboard
+  // Once the charged blast has resolved into the Christmas tree, only the
+  // devil-horns chaos gesture remains: the other controls disappear and their
+  // shortcuts are ignored. R still resets the whole simulation.
+  const resetSphere = useCallback(() => {
+    if (!engine) return;
+    virtualRef.current = null;
+    if (palmTimerRef.current) {
+      window.clearTimeout(palmTimerRef.current);
+      palmTimerRef.current = null;
+    }
+    engine.sim.reset();
+    engine.setGesture('NONE');
+  }, [engine]);
+
   useEffect(() => {
     if (!engine) return;
     const isTyping = (target: EventTarget | null): boolean => {
@@ -262,20 +284,19 @@ export default function Play({
       const k = e.key.toLowerCase();
       if (k === 'f') {
         e.preventDefault();
-        if (!e.repeat) setVirtual('FIST');
+        if (!e.repeat && !christmasRef.current) setVirtual('FIST');
       } else if (k === 'p') {
         e.preventDefault();
-        if (!e.repeat) triggerPalm();
+        if (!e.repeat && !christmasRef.current) triggerPalm();
       } else if (k === 't') {
         e.preventDefault();
-        if (!e.repeat) setVirtual('TWO');
+        if (!e.repeat && !christmasRef.current) setVirtual('TWO');
       } else if (k === 'c') {
         e.preventDefault();
         if (!e.repeat) setVirtual('DEVIL');
       } else if (k === 'r') {
         if (e.repeat) return;
-        engine.sim.reset();
-        engine.setGesture('NONE');
+        resetSphere();
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -303,7 +324,7 @@ export default function Play({
       window.removeEventListener('blur', onBlur);
       window.removeEventListener('pointermove', onPointerMove);
     };
-  }, [engine, onExit, setVirtual, triggerPalm, releaseVirtual, updateCursorFromPointer]);
+  }, [engine, onExit, setVirtual, triggerPalm, releaseVirtual, updateCursorFromPointer, resetSphere]);
 
   const prompt = useMemo(() => promptFor(telemetry), [telemetry]);
   const stateText = useMemo(() => stateLabel(telemetry), [telemetry]);
@@ -314,7 +335,7 @@ export default function Play({
 
   const onChargeDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     e.preventDefault();
-    if (paused) return;
+    if (paused || christmas) return;
     setVirtual('FIST');
   };
   const onChargeUp = () => {
@@ -322,7 +343,7 @@ export default function Play({
   };
   const onStirDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     e.preventDefault();
-    if (paused) return;
+    if (paused || christmas) return;
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
@@ -348,10 +369,11 @@ export default function Play({
 
   return (
     <div
-      className={`play ${webglFailed ? 'no-webgl' : ''} ${cameraLive ? 'is-camera' : 'is-fallback'} ${paused ? 'is-paused' : ''}`}
+      className={`play ${webglFailed ? 'no-webgl' : ''} ${cameraLive ? 'is-camera' : 'is-fallback'} ${paused ? 'is-paused' : ''} ${christmas ? 'is-christmas' : ''}`}
       data-stage={stage}
       data-mode={telemetry.mode}
       data-latched={telemetry.latched ? 'true' : 'false'}
+      data-christmas={christmas ? 'true' : 'false'}
     >
       {webglFailed && <div className="play-fallback-orb" aria-hidden="true" />}
 
@@ -360,6 +382,12 @@ export default function Play({
           Wanguu&rsquo;s Ball
         </button>
         <div className="play-bar-right">
+          {christmas && (
+            <span className="chip chip-xmas" data-testid="xmas-chip">
+              <span className="chip-dot" aria-hidden="true" />
+              Christmas tree
+            </span>
+          )}
           {stage === 'camera' && (
             <span className={`chip ${cameraLive ? 'chip-live' : ''}`} data-testid="camera-chip">
               <span className="chip-dot" aria-hidden="true" />
@@ -396,39 +424,51 @@ export default function Play({
         </p>
       )}
 
-      {/* Energy ring around the orb */}
-      <svg className="energy-ring" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
-        <circle cx="50" cy="50" r="47" className="ring-track" />
-        <circle
-          cx="50"
-          cy="50"
-          r="47"
-          className={`ring-value ${telemetry.latched ? 'is-full' : ''}`}
-          style={{ strokeDasharray: RING_CIRCUMFERENCE, strokeDashoffset: ringOffset }}
-        />
-      </svg>
+      {/* Energy ring around the orb (removed once the tree takes over) */}
+      {!christmas && (
+        <svg className="energy-ring" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+          <circle cx="50" cy="50" r="47" className="ring-track" />
+          <circle
+            cx="50"
+            cy="50"
+            r="47"
+            className={`ring-value ${telemetry.latched ? 'is-full' : ''}`}
+            style={{ strokeDasharray: RING_CIRCUMFERENCE, strokeDashoffset: ringOffset }}
+          />
+        </svg>
+      )}
 
-      {/* Energy meter card */}
-      <aside className="hud-card" aria-label="Energy level">
-        <div className="hud-label">Energy</div>
-        <div className="hud-value">
-          <span data-testid="energy-pct">{telemetry.energyPct}</span>
-          <span className="hud-pct">%</span>
-        </div>
-        <div
-          className="hud-bar"
-          role="progressbar"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={telemetry.energyPct}
-          aria-label="Energy"
-        >
-          <div className="hud-bar-fill" style={{ width: `${telemetry.energyPct}%` }} />
-        </div>
-        <div className="hud-state" data-testid="state-label">
-          {stateText}
-        </div>
-      </aside>
+      {/* Energy meter card, or the Christmas mode card after the charged blast */}
+      {christmas ? (
+        <aside className="hud-card hud-xmas" aria-label="Christmas tree mode">
+          <div className="hud-label">Mode</div>
+          <div className="hud-xmas-title">Christmas tree</div>
+          <div className="hud-state" data-testid="state-label">
+            {stateText}
+          </div>
+        </aside>
+      ) : (
+        <aside className="hud-card" aria-label="Energy level">
+          <div className="hud-label">Energy</div>
+          <div className="hud-value">
+            <span data-testid="energy-pct">{telemetry.energyPct}</span>
+            <span className="hud-pct">%</span>
+          </div>
+          <div
+            className="hud-bar"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={telemetry.energyPct}
+            aria-label="Energy"
+          >
+            <div className="hud-bar-fill" style={{ width: `${telemetry.energyPct}%` }} />
+          </div>
+          <div className="hud-state" data-testid="state-label">
+            {stateText}
+          </div>
+        </aside>
+      )}
 
       {/* Optional mirrored camera thumbnail (off by default) */}
       <video
@@ -444,13 +484,14 @@ export default function Play({
 
       {stage === 'gate' && (
         <section className="gate-panel card" aria-labelledby="gate-title">
-          <p className="eyebrow">Before you begin</p>
+          <p className="eyebrow">{christmas ? 'Christmas tree mode' : 'Before you begin'}</p>
           <h1 id="gate-title" className="gate-title">
-            This sphere listens to your hand.
+            {christmas ? 'Only the horns stir the tree now.' : 'This sphere listens to your hand.'}
           </h1>
           <p className="card-copy">
-            Your camera is used only in this browser to follow four gestures: a fist, an open palm,
-            two fingers, and devil horns. Nothing is recorded or uploaded.
+            {christmas
+              ? 'The charged blast turned the sphere into a Christmas tree. From here only devil horns work: hold them up to break the tree into chaos. Your camera is used only in this browser; nothing is recorded or uploaded.'
+              : 'Your camera is used only in this browser to follow four gestures: a fist, an open palm, two fingers, and devil horns. Nothing is recorded or uploaded.'}
           </p>
           {error && (
             <p className="gate-error" role="alert">
@@ -466,8 +507,17 @@ export default function Play({
             </button>
           </div>
           <p className="gate-hint">
-            No camera? Hold <kbd>F</kbd> to charge, press <kbd>P</kbd> to release, hold <kbd>T</kbd>{' '}
-            and move to stir, hold <kbd>C</kbd> for chaos.
+            {christmas ? (
+              <>
+                No camera? Hold <kbd>C</kbd> for chaos · <kbd>R</kbd> resets · <kbd>Esc</kbd>{' '}
+                leaves.
+              </>
+            ) : (
+              <>
+                No camera? Hold <kbd>F</kbd> to charge, press <kbd>P</kbd> to release, hold{' '}
+                <kbd>T</kbd> and move to stir, hold <kbd>C</kbd> for chaos.
+              </>
+            )}
           </p>
         </section>
       )}
@@ -497,8 +547,17 @@ export default function Play({
 
       {stage === 'fallback' && (
         <p className="fallback-note">
-          Playing without the camera. Hold <strong>Charge</strong>, tap <strong>Release</strong>,
-          press and drag <strong>Stir</strong>, or hold <strong>Chaos</strong>.{' '}
+          {christmas ? (
+            <>
+              Playing without the camera. Only <strong>Chaos</strong> remains after the blast —
+              hold it to scatter the tree.{' '}
+            </>
+          ) : (
+            <>
+              Playing without the camera. Hold <strong>Charge</strong>, tap <strong>Release</strong>,
+              press and drag <strong>Stir</strong>, or hold <strong>Chaos</strong>.{' '}
+            </>
+          )}
           <button type="button" className="link-btn" onClick={() => void startCamera()}>
             Use the camera instead
           </button>
@@ -519,45 +578,49 @@ export default function Play({
           {paused ? 'Paused.' : prompt}
         </p>
         <div className="controls" role="group" aria-label="Touch and pointer controls">
+          {!christmas && (
+            <>
+              <button
+                type="button"
+                className={`ctrl ${telemetry.gesture === 'FIST' ? 'is-active' : ''}`}
+                onPointerDown={onChargeDown}
+                onPointerUp={onChargeUp}
+                onPointerCancel={onChargeUp}
+                onLostPointerCapture={onChargeUp}
+                onContextMenu={(e) => e.preventDefault()}
+                aria-label="Hold to charge (fist)"
+              >
+                <span className="ctrl-glyph" aria-hidden="true">✊</span>
+                <span>Hold to charge</span>
+              </button>
+              <button
+                type="button"
+                className={`ctrl ${telemetry.gesture === 'PALM' ? 'is-active' : ''}`}
+                onClick={triggerPalm}
+                aria-label="Release (open palm)"
+              >
+                <span className="ctrl-glyph" aria-hidden="true">✋</span>
+                <span>Release</span>
+              </button>
+              <button
+                type="button"
+                className={`ctrl ${telemetry.gesture === 'TWO' ? 'is-active' : ''}`}
+                onPointerDown={onStirDown}
+                onPointerMove={onStirMove}
+                onPointerUp={onStirUp}
+                onPointerCancel={onStirUp}
+                onLostPointerCapture={onStirUp}
+                onContextMenu={(e) => e.preventDefault()}
+                aria-label="Stir (two fingers): press and drag"
+              >
+                <span className="ctrl-glyph" aria-hidden="true">✌</span>
+                <span>Stir</span>
+              </button>
+            </>
+          )}
           <button
             type="button"
-            className={`ctrl ${telemetry.gesture === 'FIST' ? 'is-active' : ''}`}
-            onPointerDown={onChargeDown}
-            onPointerUp={onChargeUp}
-            onPointerCancel={onChargeUp}
-            onLostPointerCapture={onChargeUp}
-            onContextMenu={(e) => e.preventDefault()}
-            aria-label="Hold to charge (fist)"
-          >
-            <span className="ctrl-glyph" aria-hidden="true">✊</span>
-            <span>Hold to charge</span>
-          </button>
-          <button
-            type="button"
-            className={`ctrl ${telemetry.gesture === 'PALM' ? 'is-active' : ''}`}
-            onClick={triggerPalm}
-            aria-label="Release (open palm)"
-          >
-            <span className="ctrl-glyph" aria-hidden="true">✋</span>
-            <span>Release</span>
-          </button>
-          <button
-            type="button"
-            className={`ctrl ${telemetry.gesture === 'TWO' ? 'is-active' : ''}`}
-            onPointerDown={onStirDown}
-            onPointerMove={onStirMove}
-            onPointerUp={onStirUp}
-            onPointerCancel={onStirUp}
-            onLostPointerCapture={onStirUp}
-            onContextMenu={(e) => e.preventDefault()}
-            aria-label="Stir (two fingers): press and drag"
-          >
-            <span className="ctrl-glyph" aria-hidden="true">✌</span>
-            <span>Stir</span>
-          </button>
-          <button
-            type="button"
-            className={`ctrl ${telemetry.gesture === 'DEVIL' ? 'is-active' : ''}`}
+            className={`ctrl ctrl-chaos ${telemetry.gesture === 'DEVIL' ? 'is-active' : ''}`}
             onPointerDown={onChaosDown}
             onPointerUp={onChaosUp}
             onPointerCancel={onChaosUp}
@@ -570,10 +633,20 @@ export default function Play({
           </button>
         </div>
         <p className="play-hint">
-          Keyboard: hold <kbd>F</kbd> to charge · press <kbd>P</kbd> to release · hold <kbd>T</kbd>{' '}
-          and move to stir · hold <kbd>C</kbd> for chaos · <kbd>R</kbd> resets ·{' '}
-          <kbd>Esc</kbd> leaves
-          {reducedMotion ? ' · reduced motion is on' : ''}
+          {christmas ? (
+            <>
+              Only the horns remain: hold <kbd>C</kbd> for chaos · <kbd>R</kbd> resets ·{' '}
+              <kbd>Esc</kbd> leaves
+              {reducedMotion ? ' · reduced motion is on' : ''}
+            </>
+          ) : (
+            <>
+              Keyboard: hold <kbd>F</kbd> to charge · press <kbd>P</kbd> to release · hold{' '}
+              <kbd>T</kbd> and move to stir · hold <kbd>C</kbd> for chaos · <kbd>R</kbd> resets ·{' '}
+              <kbd>Esc</kbd> leaves
+              {reducedMotion ? ' · reduced motion is on' : ''}
+            </>
+          )}
         </p>
       </div>
     </div>

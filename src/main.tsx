@@ -7,6 +7,7 @@ import './styles/tokens.css';
 import './styles/base.css';
 import './styles/landing.css';
 import './styles/play.css';
+import './styles/xmas.css';
 import App from './App';
 
 const rootEl = document.getElementById('root');

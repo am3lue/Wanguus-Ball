@@ -1,11 +1,49 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
 import { OrbEngine } from './engine/Engine';
 import type { View } from './engine/Engine';
 import { FallbackEngine } from './engine/FallbackEngine';
-import { telemetryStore } from './state/telemetry';
+import { telemetryStore, useChristmas } from './state/telemetry';
 import { usePrefersReducedMotion } from './hooks';
 import Landing from './landing/Landing';
 import Play from './play/Play';
+
+// Deterministic snowflake field and light string for the Christmas theme.
+const XMAS_BULB_COLORS = ['#ff3b30', '#ffd166', '#2ee67a', '#5ce1ff', '#fff2cc', '#ff9f1c'];
+const XMAS_BULBS: Array<{ style: CSSProperties; className: string }> = Array.from(
+  { length: 18 },
+  (_, i) => ({
+    className: 'xmas-bulb',
+    style: {
+      left: `${((i + 0.5) / 18) * 100}%`,
+      color: XMAS_BULB_COLORS[i % XMAS_BULB_COLORS.length],
+      background: XMAS_BULB_COLORS[i % XMAS_BULB_COLORS.length],
+      animationDelay: `${-(i % 6) * 0.38}s`,
+      animationDuration: `${2.2 + (i % 4) * 0.35}s`,
+    },
+  }),
+);
+
+const FLAKES: Array<{ style: CSSProperties; className: string }> = Array.from({ length: 44 }, (_, i) => {
+  const left = (i * 37.17 + 5) % 100;
+  const size = 2 + ((i * 7) % 5) + (i % 3) * 0.4;
+  const duration = 8.5 + ((i * 13) % 9);
+  const delay = -((i * 11.3) % 12);
+  const drift = ((i * 19) % 90) - 45;
+  const opacity = 0.35 + ((i * 23) % 45) / 100;
+  return {
+    className: 'snowflake',
+    style: {
+      left: `${left}%`,
+      width: `${size}px`,
+      height: `${size}px`,
+      opacity,
+      animationDuration: `${duration}s`,
+      animationDelay: `${delay}s`,
+      '--drift': `${drift}px`,
+    } as CSSProperties,
+  };
+});
 
 function readLocation(): { view: View; fallback: boolean } {
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
@@ -22,6 +60,7 @@ export default function App() {
   const [initialFallback, setInitialFallback] = useState(initial.current.fallback);
   const [paused, setPaused] = useState(false);
   const reducedMotion = usePrefersReducedMotion();
+  const christmas = useChristmas();
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const orbSlotRef = useRef<HTMLDivElement>(null);
@@ -106,6 +145,16 @@ export default function App() {
     };
   }, [view, engineReady]);
 
+  // Theme the whole document once the charged blast resolves into the tree.
+  useEffect(() => {
+    const root = document.documentElement;
+    if (christmas) root.dataset.xmas = 'on';
+    else delete root.dataset.xmas;
+    return () => {
+      delete root.dataset.xmas;
+    };
+  }, [christmas]);
+
   // Browser back/forward.
   useEffect(() => {
     const onPop = () => {
@@ -135,9 +184,24 @@ export default function App() {
         className={`orb-canvas ${view === 'landing' ? 'is-landing' : 'is-play'}`}
         aria-hidden="true"
       />
+      {christmas && (
+        <>
+          <div className="snowfall" aria-hidden="true" data-testid="snowfall">
+            {FLAKES.map((f, i) => (
+              <span key={i} className={f.className} style={f.style} />
+            ))}
+          </div>
+          <div className="xmas-lights" aria-hidden="true" data-testid="xmas-lights">
+            {XMAS_BULBS.map((b, i) => (
+              <span key={i} className={b.className} style={b.style} />
+            ))}
+          </div>
+        </>
+      )}
       {view === 'landing' ? (
         <Landing
           orbSlotRef={orbSlotRef}
+          christmas={christmas}
           webglFailed={webglFailed}
           paused={paused}
           onTogglePaused={() => setPaused((p) => !p)}

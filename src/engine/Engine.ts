@@ -15,6 +15,7 @@ import {
   createOrbMaterial, createSwordMaterial, createHaloMaterial, createShockwaveMaterial, createTrailMaterial,
 } from './materials';
 import { createSwordGeometry } from './sword';
+import { treePalette, XMAS_HALO_GOLD, XMAS_NIGHT_RGB } from './xmas';
 
 export type View = 'landing' | 'play';
 
@@ -34,6 +35,8 @@ export interface EngineTelemetry {
   burstKind: BurstKind;
   flowBlend: number;
   chaosBlend: number;
+  treeBlend: number;
+  christmas: boolean;
   fps: number;
   meanExcitation: number;
   quality: number;
@@ -112,10 +115,13 @@ export class OrbEngine {
   private trackerBackend: string | undefined;
   private resizeObserver: ResizeObserver | null = null;
   private time = 0;
+  private xmasSky = 0;
 
   // scratch
   private readonly tmpColor = new Float32Array(3);
+  private readonly treeColor = new Float32Array(3);
   private readonly meanColor = new Float32Array(3);
+  private readonly clearColor = new THREE.Color(0, 0, 0);
 
   constructor(canvas: HTMLCanvasElement, opts: EngineOptions = {}) {
     this.canvas = canvas;
@@ -513,6 +519,8 @@ export class OrbEngine {
     const colors = this.colorAttr.array as Float32Array;
     const energies = this.energyAttr.array as Float32Array;
     const swordBlend = clamp(sim.swordBlend, 0, 1);
+    const treeBlend = clamp(sim.treeBlend, 0, 1);
+    const paletteTime = this.reducedMotion ? 0 : this.time;
     const ballScale = 1 - clamp(swordBlend * 1.4, 0, 1);
     const showSwords = swordBlend > 0.01;
     this.mesh.visible = ballScale > 0.001;
@@ -550,10 +558,31 @@ export class OrbEngine {
       // shape and colour against the bloom.
       const swordE = 0.66 + 0.26 * e;
       sampleLut(lut, e + (swordE - e) * swordBlend, colors, i3);
-      energies[i] = e;
+      let energy = e;
+      if (treeBlend > 0.001) {
+        const treeE = treePalette(sim.treeKind[i], sim.treeTint[i], sim.phase[i], paletteTime, this.treeColor, 0);
+        colors[i3] += (this.treeColor[0] - colors[i3]) * treeBlend;
+        colors[i3 + 1] += (this.treeColor[1] - colors[i3 + 1]) * treeBlend;
+        colors[i3 + 2] += (this.treeColor[2] - colors[i3 + 2]) * treeBlend;
+        energy += (treeE - energy) * treeBlend;
+      }
+      energies[i] = energy;
     }
     meanE /= N;
     this.mesh.instanceMatrix.needsUpdate = true;
+
+    // The backdrop shifts from pure black to a deep midnight-blue sky once the
+    // charged blast resolves into Christmas (and stays there through chaos
+    // until the simulation is reset).
+    const skyTarget = sim.christmas ? 1 : 0;
+    this.xmasSky += (skyTarget - this.xmasSky) * (1 - Math.exp(-dt / 0.7));
+    if (skyTarget === 0 && this.xmasSky < 1e-4) this.xmasSky = 0;
+    this.clearColor.setRGB(
+      XMAS_NIGHT_RGB[0] * this.xmasSky,
+      XMAS_NIGHT_RGB[1] * this.xmasSky,
+      XMAS_NIGHT_RGB[2] * this.xmasSky,
+    );
+    this.renderer.setClearColor(this.clearColor, 1);
 
     // ---- swords: during a blast every ball becomes a blade flying tip-first
     this.swords.visible = showSwords;
@@ -602,7 +631,7 @@ export class OrbEngine {
     this.energyAttr.needsUpdate = true;
 
     // ---- trails
-    const showTrails = !this.reducedMotion && meanE > 0.012 && this.quality < 2;
+    const showTrails = !this.reducedMotion && meanE > 0.012 && this.quality < 2 && treeBlend < 0.5;
     this.trails.visible = showTrails;
     if (showTrails) {
       const wp = world;
@@ -628,6 +657,11 @@ export class OrbEngine {
 
     // ---- halo
     sampleLut(lut, clamp(meanE * 1.15, 0, 1), this.meanColor, 0);
+    if (treeBlend > 0.001) {
+      this.meanColor[0] += (XMAS_HALO_GOLD[0] - this.meanColor[0]) * treeBlend * 0.85;
+      this.meanColor[1] += (XMAS_HALO_GOLD[1] - this.meanColor[1]) * treeBlend * 0.85;
+      this.meanColor[2] += (XMAS_HALO_GOLD[2] - this.meanColor[2]) * treeBlend * 0.85;
+    }
     const charge = sim.energy;
     this.haloMat.uniforms.uColor.value.setRGB(
       this.meanColor[0],
@@ -648,6 +682,15 @@ export class OrbEngine {
     // Pull the central halo back during a sword blast so the flying blades and
     // shockwave stay legible instead of dissolving into one white bloom.
     intensity *= 1 - 0.9 * swordBlend;
+    // Chaos scatters the whole cloud across the screen; pull the central halo
+    // back so the balls' own colours read against the midnight sky instead of
+    // washing into one bright fog.
+    intensity *= 1 - 0.72 * sim.chaosBlend;
+    // Warm, quiet Christmas glow behind the tree while it stands.
+    if (treeBlend > 0.001) {
+      const treeGlow = this.reducedMotion ? 0.15 : 0.15 + 0.025 * Math.sin(this.time * 1.8);
+      intensity = intensity * (1 - treeBlend * 0.75) + treeGlow * treeBlend;
+    }
     this.haloMat.uniforms.uIntensity.value = intensity;
     // Keep the halo generous on flow but restrained at full charge so the
     // individual balls stay legible inside the blazing sphere.
@@ -685,10 +728,11 @@ export class OrbEngine {
     }
     // Chaos scatters a thousand bright points over the whole screen; ease the
     // bloom so their individual colours (and the dark sky) stay readable.
-    strength *= (1 - 0.4 * sim.chaosBlend) * (1 - 0.55 * swordBlend);
+    // The tree's lights carry their own emissive energy, so nibble only a
+    // little bloom back to keep every bauble crisp.
+    strength *= (1 - 0.65 * sim.chaosBlend) * (1 - 0.55 * swordBlend) * (1 - 0.12 * treeBlend);
     this.bloom.strength = this.reducedMotion ? Math.min(strength, 0.22) : strength;
     this.bloom.enabled = this.quality < 2;
-    void dt;
   }
 
   private emitTelemetry(): void {
@@ -707,6 +751,8 @@ export class OrbEngine {
       burstKind: sim.burstKind,
       flowBlend: sim.flowBlend,
       chaosBlend: sim.chaosBlend,
+      treeBlend: sim.treeBlend,
+      christmas: sim.christmas,
       fps: Math.round(this.fpsEma),
       meanExcitation: meanE,
       quality: this.quality,

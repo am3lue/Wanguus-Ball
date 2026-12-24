@@ -16,6 +16,12 @@
 - **Two fingers** — the balls are caught in a fluid vortex around the fingertips, shift colour with their speed, then cool back to blue when they settle. Now sensitive enough that a relaxed peace sign (fingers together or spread) stirs the whole screen.
 - **Devil horns (index + pinky raised, middle + ring folded)** — **Chaos**: every ball breaks loose, scatters across the whole screen on its own wandering path, and flashes through vivid cyan → gold → ember colours on its own fast rhythm. Releasing the horns lets the cloud settle back to the blue shell.
 
+### Christmas finale (added after the first playtest)
+
+After the **charged blast** finishes — the sword cloud runs its course and the blast window closes — the sphere reassembles itself into a **Christmas tree built from the same 1,000 balls**: 851 green foliage balls across stacked tiers, 105 twinkling lights (red, gold, emerald, ice, warm white, tangerine), 26 warm-brown trunk balls, and an 18-ball gold star at the top. The site around it turns into a snowy Christmas night: midnight-blue sky, slow falling snow, a string of coloured lights along the top edge, and warm gold accents on the HUD, controls and landing copy.
+
+Once the tree is up it is the **only mode that remains**: the Charge / Release / Stir controls and their shortcuts (`F`, `P`, `T`) are removed and ignored, the energy ring disappears, and the HUD becomes a "Christmas tree" card with a festive prompt. **Devil horns / Chaos** stays live and is the single working gesture: holding it breaks the tree apart across the screen in full chaos; releasing it gathers the balls back into the tree. `R` resets the whole simulation back to the idle blue sphere and restores every mode. The swap is purely additive: the tree layout lives in `src/engine/xmas.ts`, the physics/state in `sim.ts`, rendering in `Engine.ts`, and theme in `src/styles/xmas.css`.
+
 The site has a real landing page naming the project, crediting Anna Paulo Massawe, and dedicating it to Francis Masanja Manane. The gift is never spoiled in the hero: scrolling reveals a sealed card with an **OPEN FOR THE GIFT** button; only opening it shows the dedication. Camera access is optional: mouse, touch, and keyboard provide the same experience without a camera.
 
 **Core architecture in one line:** a thin **React 19 shell** around a custom, imperative **Three.js (WebGL2) instanced-particle engine**, with **MediaPipe Hand Landmarker** running in a Web Worker and a deterministic fixed-step physics loop on the main thread.

@@ -3,14 +3,15 @@
 // world position p = Q · (R(E)·s + d). 1 unit = 1 mm.
 import {
   N, R0, CHARGE_CONTRACTION, CHARGE_RATE, DECAY_RATE, DECAY_GRACE, E_BLAST_MIN,
-  PHYS_H, MAX_SUBSTEPS, V_MAX, K_REST, K_CHARGE, K_FLUID, K_CHAOS, K_SPREAD, K_BLEND_RATE,
-  ZETA_REST, ZETA_CHARGE, ZETA_FLUID, ZETA_CHAOS, BLAST_DURATION, SPREAD_DURATION, BLAST_FREE_FLIGHT,
+  PHYS_H, MAX_SUBSTEPS, V_MAX, K_REST, K_CHARGE, K_FLUID, K_CHAOS, K_SPREAD, K_TREE, K_BLEND_RATE,
+  ZETA_REST, ZETA_CHARGE, ZETA_FLUID, ZETA_CHAOS, ZETA_TREE, BLAST_DURATION, SPREAD_DURATION, BLAST_FREE_FLIGHT,
   BLAST_BASE, BLAST_GAIN, BLAST_SWIRL, SPREAD_BASE, SPREAD_GAIN, COOLDOWN_AFTER_BURST,
   ORBIT_IDLE, ORBIT_MAX, ORBIT_FLUID, ORBIT_CHAOS, ORBIT_AXIS_TILT, TAU_RISE, TAU_FALL, SPEED_FOR_FULL,
   SWORD_DURATION, CELL_SIZE, SEP_SOFT, SEP_HARD, K_REP, K_WALL, C_WALL,
 } from './constants';
 import type { Mode, BurstKind, Gesture } from './constants';
 import { fibonacciSphere, lowDiscrepancy, mulberry32 } from './fibonacci';
+import { buildTreeTargets } from './xmas';
 
 const TAU = Math.PI * 2;
 const HSIZE = 2048;
@@ -95,6 +96,8 @@ export interface SimTelemetry {
   latched: boolean;
   burstKind: BurstKind;
   flowBlend: number;
+  treeBlend: number;
+  christmas: boolean;
 }
 
 export class Sim {
@@ -110,6 +113,10 @@ export class Sim {
   readonly spinQ: Float32Array; // per-ball spin quaternion
   readonly spinAxis: Float32Array;
   readonly spinSpeed: Float32Array;
+  // Christmas tree layout (world mm targets, kind and tint per ball)
+  readonly treePos: Float32Array;
+  readonly treeKind: Uint8Array;
+  readonly treeTint: Float32Array;
 
   // Orb state
   q: Quat = [0, 0, 0, 1];
@@ -126,6 +133,12 @@ export class Sim {
   flowBlend = 0;
   chaosBlend = 0;
   swordBlend = 0;
+  treeBlend = 0;
+  /** True once a charged blast has resolved into the Christmas tree state. */
+  christmas = false;
+  /** A charged blast is in flight; the tree assembles when the burst ends. */
+  private treePending = false;
+  private treeSettleTimer = 0;
   runEnergy = 0;
   charge = 0; // exposes "stored E consumed at blast" as E_relStorage for tint
   latched = false;
@@ -178,6 +191,10 @@ export class Sim {
     this.spinQ = new Float32Array(N * 4);
     this.spinAxis = new Float32Array(N * 3);
     this.spinSpeed = new Float32Array(N);
+    const tree = buildTreeTargets(N);
+    this.treePos = tree.pos;
+    this.treeKind = tree.kind;
+    this.treeTint = tree.tint;
     const rnd = mulberry32(seed);
     for (let i = 0; i < N; i++) {
       // random axis tilted 25–65° from Y
@@ -240,6 +257,12 @@ export class Sim {
   /** Feed the latest stable gesture. Rising edges are handled here. */
   onGesture(g: Gesture): void {
     if (g === this.gesture) return;
+    if (this.christmas) {
+      // After the blast only chaos (devil horns) remains; every other gesture
+      // is removed and reads as no hand.
+      this.gesture = g === 'DEVIL' ? 'DEVIL' : 'NONE';
+      return;
+    }
     const prev = this.gesture;
     this.gesture = g;
     if (g === 'PALM' && prev !== 'PALM') this.tryPalm();
@@ -259,6 +282,8 @@ export class Sim {
       this.blastTint = 0.55 * eRel;
       this.sinceBlast = 0;
       this.swordTimer = SWORD_DURATION;
+      // A charged blast clears the shell and reassembles it as the Christmas tree.
+      this.treePending = true;
       // A charged sphere was held tight by K_CHARGE; release that spring at
       // once so the impulse carries the balls (as swords) right across the
       // screen instead of being damped back into the shell.
@@ -359,13 +384,21 @@ export class Sim {
     this.flowBlend = 0;
     this.chaosBlend = 0;
     this.swordBlend = 0;
+    this.treeBlend = 0;
+    this.christmas = false;
+    this.treePending = false;
+    this.treeSettleTimer = 0;
     this.swordTimer = 0;
     this.burstKind = null;
     this.blastTint = 0;
     this.sepTimer = 0;
     this.mode = 'REST';
+    this.gesture = 'NONE';
+    this.prevGesture = 'NONE';
     this.k = K_REST;
     this.zeta = ZETA_REST;
+    this.recomputeLocal();
+    this.computeWorld();
   }
 
   // ------------------------------------------------------------------ stepping
@@ -399,14 +432,34 @@ export class Sim {
       this.burstTimer -= h;
       if (this.burstTimer <= 0) {
         this.burstTimer = 0;
+        const wasBlast = this.burstKind === 'BLAST';
         this.burstKind = null;
-        this.mode = 'SETTLE';
         this.cooldown = COOLDOWN_AFTER_BURST;
+        if (wasBlast && this.treePending) {
+          // The blast clears the shell: gather the blades into the Christmas tree.
+          this.treePending = false;
+          this.christmas = true;
+          this.charge = 0;
+          this.latched = false;
+          this.decayDelay = 0;
+          // Any other gesture made during the blast is dropped; only devil
+          // horns remain live from here on.
+          if (this.gesture !== 'DEVIL') this.gesture = 'NONE';
+          this.mode = 'TREE';
+          this.treeSettleTimer = 3.5;
+          this.wakeSeparation(3.5);
+        } else {
+          this.mode = 'SETTLE';
+        }
       }
     }
 
     // --- energy
-    if (this.gesture === 'FIST' && !this.latched) {
+    if (this.christmas) {
+      // The tree has no charge cycle; force the stored energy to rest.
+      this.charge = 0;
+      this.latched = false;
+    } else if (this.gesture === 'FIST' && !this.latched) {
       this.charge = Math.min(1, this.charge + CHARGE_RATE * h);
       this.decayDelay = 0;
       if (this.charge >= 1) this.latched = true;
@@ -427,10 +480,14 @@ export class Sim {
     this.swordBlend += (swordTarget - this.swordBlend) * (1 - Math.exp(-h / tauSword));
     if (this.swordBlend < 1e-3 && swordTarget === 0) this.swordBlend = 0;
 
-    // --- mode (priority: BURST > DEVIL/CHAOS > latched CHARGE > FLUID > CHARGE > SETTLE > REST)
+    // --- mode (priority: BURST > DEVIL/CHAOS > Christmas TREE > latched CHARGE > FLUID > CHARGE > SETTLE > REST)
+    const modeBefore = this.mode;
     if (this.burstTimer <= 0) {
       const wasChaos = this.mode === 'CHAOS';
-      if (this.gesture === 'DEVIL') this.mode = 'CHAOS';
+      if (this.christmas) {
+        // After the blast only chaos works; otherwise the tree stays standing.
+        this.mode = this.gesture === 'DEVIL' ? 'CHAOS' : 'TREE';
+      } else if (this.gesture === 'DEVIL') this.mode = 'CHAOS';
       else if (this.latched) this.mode = 'CHARGE';
       else if (this.gesture === 'TWO') this.mode = 'FLUID';
       else if (this.gesture === 'FIST') this.mode = 'CHARGE';
@@ -440,6 +497,14 @@ export class Sim {
         this.applyChaosImpulse();
         this.wakeSeparation(1.2);
       }
+      if (this.mode === 'TREE' && modeBefore !== 'TREE') {
+        this.treeSettleTimer = 3.5;
+        this.wakeSeparation(0.4);
+      }
+    }
+    if (this.mode === 'TREE' && this.treeSettleTimer > 0) {
+      this.treeSettleTimer -= h;
+      this.wakeSeparation(0.4);
     }
 
     // --- flow + chaos blends
@@ -454,6 +519,10 @@ export class Sim {
     const tauChaos = chaosTarget > this.chaosBlend ? CHAOS_TAU_IN : CHAOS_TAU_OUT;
     this.chaosBlend += (chaosTarget - this.chaosBlend) * (1 - Math.exp(-h / tauChaos));
     if (this.chaosBlend < 1e-4 && chaosTarget === 0) this.chaosBlend = 0;
+    const treeTarget = this.christmas && this.mode !== 'CHAOS' ? 1 : 0;
+    const tauTree = treeTarget > this.treeBlend ? 0.55 : 0.28;
+    this.treeBlend += (treeTarget - this.treeBlend) * (1 - Math.exp(-h / tauTree));
+    if (this.treeBlend < 1e-4 && treeTarget === 0) this.treeBlend = 0;
 
     // --- spring constants
     let kTarget: number;
@@ -470,6 +539,10 @@ export class Sim {
       case 'CHAOS':
         kTarget = K_CHAOS;
         zetaTarget = ZETA_CHAOS;
+        break;
+      case 'TREE':
+        kTarget = K_TREE;
+        zetaTarget = ZETA_TREE;
         break;
       case 'BURST':
         if (this.burstKind === 'BLAST') {
@@ -496,9 +569,10 @@ export class Sim {
     else if (this.mode === 'CHARGE') orbitTarget = ORBIT_MAX;
     else if (this.mode === 'FLUID') orbitTarget = ORBIT_FLUID;
     else if (this.mode === 'CHAOS') orbitTarget = ORBIT_CHAOS;
+    else if (this.mode === 'TREE') orbitTarget = 0; // keep the tree upright and still
     else orbitTarget = ORBIT_IDLE;
     orbitTarget = Math.min(orbitTarget, this.orbitCap);
-    const tauOrbit = orbitTarget > this.omega ? 0.12 : 0.3;
+    const tauOrbit = orbitTarget > this.omega ? 0.12 : this.mode === 'TREE' ? 0.12 : 0.3;
     this.omega += (orbitTarget - this.omega) * (1 - Math.exp(-h / tauOrbit));
 
     // --- integrate orb orientation
@@ -561,16 +635,32 @@ export class Sim {
       return e < -9 ? 0 : Math.exp(e);
     };
 
+    const treeOn = this.treeBlend > 1e-4 ? this.treeBlend : 0;
+    const treePos = this.treePos;
+    // World ← local rotation matrix (Q) and its transpose for tree goals.
+    const tqx = this.q[0], tqy = this.q[1], tqz = this.q[2], tqw = this.q[3];
+    const q00 = 1 - 2 * (tqy * tqy + tqz * tqz), q01 = 2 * (tqx * tqy - tqw * tqz), q02 = 2 * (tqx * tqz + tqw * tqy);
+    const q10 = 2 * (tqx * tqy + tqw * tqz), q11 = 1 - 2 * (tqx * tqx + tqz * tqz), q12 = 2 * (tqy * tqz - tqw * tqx);
+    const q20 = 2 * (tqx * tqz - tqw * tqy), q21 = 2 * (tqy * tqz + tqw * tqx), q22 = 1 - 2 * (tqx * tqx + tqy * tqy);
+
     for (let i = 0; i < N; i++) {
       const i3 = i * 3;
       const sx = sites[i3], sy = sites[i3 + 1], sz = sites[i3 + 2];
       let dx = d[i3], dy = d[i3 + 1], dz = d[i3 + 2];
       let ux = u[i3], uy = u[i3 + 1], uz = u[i3 + 2];
 
-      // home spring on the offset
-      let fx = -k * dx - c * ux;
-      let fy = -k * dy - c * uy;
-      let fz = -k * dz - c * uz;
+      // Home spring on the offset. In TREE the home target slides from the
+      // spherical shell to the upright world-space tree layout (Qᵀ · treePos).
+      let dgx = 0, dgy = 0, dgz = 0;
+      if (treeOn > 0) {
+        const tx = treePos[i3], ty = treePos[i3 + 1], tz = treePos[i3 + 2];
+        dgx = treeOn * (q00 * tx + q10 * ty + q20 * tz - R * sx);
+        dgy = treeOn * (q01 * tx + q11 * ty + q21 * tz - R * sy);
+        dgz = treeOn * (q02 * tx + q12 * ty + q22 * tz - R * sz);
+      }
+      let fx = -k * (dx - dgx) - c * ux;
+      let fy = -k * (dy - dgy) - c * uy;
+      let fz = -k * (dz - dgz) - c * uz;
 
       // local position
       let px = R * sx + dx;
@@ -695,7 +785,7 @@ export class Sim {
           if (wx > hw + 1.5) cwx = hw + 1.5 - wx;
         } else if (wx < -hw) {
           const over = -hw - wx;
-          axw += K_WALL * over + (vwx < 0 ? C_WALL * vwx : 0);
+          axw += K_WALL * over - (vwx < 0 ? C_WALL * vwx : 0);
           if (wx < -hw - 1.5) cwx = -hw - 1.5 - wx;
         }
         if (wy > hh) {
@@ -704,7 +794,7 @@ export class Sim {
           if (wy > hh + 1.5) cwy = hh + 1.5 - wy;
         } else if (wy < -hh) {
           const over = -hh - wy;
-          ayw += K_WALL * over + (vwy < 0 ? C_WALL * vwy : 0);
+          ayw += K_WALL * over - (vwy < 0 ? C_WALL * vwy : 0);
           if (wy < -hh - 1.5) cwy = -hh - 1.5 - wy;
         }
         if (wz > hz) {
@@ -713,7 +803,7 @@ export class Sim {
           if (wz > hz + 1.5) cwz = hz + 1.5 - wz;
         } else if (wz < -hz) {
           const over = -hz - wz;
-          azw += K_WALL * over + (vwz < 0 ? C_WALL * vwz : 0);
+          azw += K_WALL * over - (vwz < 0 ? C_WALL * vwz : 0);
           if (wz < -hz - 1.5) cwz = -hz - 1.5 - wz;
         }
         if (axw !== 0 || ayw !== 0 || azw !== 0) {

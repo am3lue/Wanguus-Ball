@@ -3,6 +3,7 @@ import type { RefObject } from 'react';
 
 interface LandingProps {
   orbSlotRef: RefObject<HTMLDivElement | null>;
+  christmas: boolean;
   webglFailed: boolean;
   paused: boolean;
   onTogglePaused: () => void;
@@ -61,6 +62,7 @@ function DevilGlyph() {
 
 export default function Landing({
   orbSlotRef,
+  christmas,
   webglFailed,
   paused,
   onTogglePaused,
@@ -87,7 +89,7 @@ export default function Landing({
   };
 
   return (
-    <div className="landing">
+    <div className="landing" data-christmas={christmas ? 'true' : 'false'}>
       <header className="nav">
         <a
           className="brand"
@@ -114,12 +116,16 @@ export default function Landing({
 
       <section className="hero" aria-labelledby="hero-title">
         <p className="eyebrow hero-eyebrow reveal reveal-1">
-          An interactive sphere of small worlds
+          {christmas ? 'The tree is up · A Christmas sphere' : 'An interactive sphere of small worlds'}
         </p>
         <h1 id="hero-title" className="hero-title reveal reveal-2">
           Wanguu&rsquo;s <em>Ball</em>
         </h1>
-        <p className="subline reveal reveal-3">A thousand small blue worlds, moved by your hand.</p>
+        <p className="subline reveal reveal-3">
+          {christmas
+            ? 'A thousand small worlds, gathered into a Christmas tree.'
+            : 'A thousand small blue worlds, moved by your hand.'}
+        </p>
         <div className={`orb-slot ${webglFailed ? 'no-webgl' : ''}`} ref={orbSlotRef} aria-hidden="true">
           {webglFailed && <div className="orb-fallback" />}
         </div>

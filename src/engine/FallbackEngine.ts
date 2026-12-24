@@ -194,6 +194,8 @@ export class FallbackEngine {
       burstKind: sim.burstKind,
       flowBlend: sim.flowBlend,
       chaosBlend: sim.chaosBlend,
+      treeBlend: sim.treeBlend,
+      christmas: sim.christmas,
       fps: Math.round(this.fpsEma),
       meanExcitation: meanE,
       quality: 2,

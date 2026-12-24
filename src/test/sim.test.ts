@@ -2,6 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { Sim } from '../engine/sim';
 import { N, R0, R0 as R0_CONST, E_BLAST_MIN } from '../engine/constants';
 import type { Gesture } from '../engine/constants';
+import {
+  buildTreeTargets, treePalette, TREE_BODY, TREE_LIGHT, TREE_STAR, TREE_TRUNK, XMAS_LIGHT_COLORS,
+} from '../engine/xmas';
 
 function run(sim: Sim, seconds: number, dt = 1 / 60): void {
   const steps = Math.round(seconds / dt);
@@ -109,8 +112,24 @@ describe('energy model', () => {
   });
 });
 
+function maxTreeError(sim: Sim): number {
+  let m = 0;
+  for (let i = 0; i < N; i++) {
+    const i3 = i * 3;
+    m = Math.max(
+      m,
+      Math.hypot(
+        sim.worldPos[i3] - sim.treePos[i3],
+        sim.worldPos[i3 + 1] - sim.treePos[i3 + 1],
+        sim.worldPos[i3 + 2] - sim.treePos[i3 + 2],
+      ),
+    );
+  }
+  return m;
+}
+
 describe('palm: blast vs spread', () => {
-  it('blasts a latched sphere once, resets the latch, and the cloud returns home', () => {
+  it('blasts a latched sphere once, resets the latch, and gathers into the Christmas tree', () => {
     const sim = new Sim();
     sim.R_bound = 200;
     sim.onGesture('FIST');
@@ -136,21 +155,18 @@ describe('palm: blast vs spread', () => {
     expect(reach).toBeGreaterThan(80);
     run(sim, 0.6); // past the 0.6 s burst window
     expect(sim.burstKind).toBeNull();
-    expect(['SETTLE', 'REST']).toContain(sim.mode);
-    // holding PALM must not fire again
+    expect(sim.mode).toBe('TREE');
+    expect(sim.christmas).toBe(true);
+    // holding PALM must not fire again — only devil horns remain
     run(sim, 1.0);
     expect(sim.burstKind).toBeNull();
-    expect(sim.mode).not.toBe('BURST');
-    // cloud settles back toward the idle shell
+    expect(sim.mode).toBe('TREE');
+    // the cloud settles into the Christmas tree layout
     run(sim, 2.5);
-    let maxOffset = 0;
-    for (let i = 0; i < N; i++) {
-      const i3 = i * 3;
-      maxOffset = Math.max(maxOffset, Math.hypot(sim.d[i3], sim.d[i3 + 1], sim.d[i3 + 2]));
-    }
-    expect(maxOffset).toBeLessThan(3);
+    expect(maxTreeError(sim)).toBeLessThan(5);
+    expect(sim.treeBlend).toBeGreaterThan(0.99);
     assertFinite(sim);
-  });
+  }, 20000);
 
   it('spreads quietly with no charge, and is weaker than a full blast', () => {
     const spread = new Sim();
@@ -208,23 +224,68 @@ describe('palm: blast vs spread', () => {
     expect(strongSpeed).toBeGreaterThan(weakSpeed * 1.8);
   });
 
-  it('requires the palm to leave and return before it can fire again', () => {
+  it('requires the palm to leave and return before it can scatter again', () => {
+    const sim = new Sim();
+    sim.R_bound = 200;
+    sim.onGesture('PALM');
+    expect(sim.burstKind).toBe('SPREAD');
+    run(sim, 0.8); // spread window + cooldown done
+    sim.onGesture('PALM'); // same gesture, no edge
+    expect(sim.burstKind).toBeNull();
+    sim.onGesture('NONE');
+    sim.onGesture('PALM');
+    expect(sim.burstKind).toBe('SPREAD');
+  });
+
+  it('keeps only devil horns after the charged blast, and reset restores the other modes', () => {
     const sim = new Sim();
     sim.R_bound = 200;
     sim.setChargeForTest(0.5);
     sim.onGesture('PALM');
     expect(sim.burstKind).toBe('BLAST');
-    run(sim, 1.0); // burst finishes, cooldown 0.25s remains
-    sim.onGesture('PALM'); // same gesture, no edge
-    const before = sim.burstKind;
-    run(sim, 0.5);
-    expect(sim.burstKind).toBe(before);
-    // leaving and returning fires again, but only with enough energy
+    run(sim, 1.0);
+    expect(sim.christmas).toBe(true);
+    expect(sim.mode).toBe('TREE');
+
+    // Palm, fist and two fingers are all ignored once the tree is up.
     sim.onGesture('NONE');
+    run(sim, 0.3);
+    sim.setChargeForTest(0.2);
+    sim.onGesture('PALM');
+    expect(sim.burstKind).toBeNull();
+    expect(sim.mode).toBe('TREE');
+    sim.onGesture('FIST');
+    run(sim, 0.5);
+    expect(sim.mode).toBe('TREE');
+    expect(sim.charge).toBe(0);
+    expect(sim.latched).toBe(false);
+    sim.onGesture('TWO');
+    run(sim, 0.5);
+    expect(sim.mode).toBe('TREE');
+    expect(sim.flowBlend).toBe(0);
+
+    // Devil horns break the tree loose into chaos; releasing reforms it.
+    sim.onGesture('DEVIL');
+    run(sim, 0.6);
+    expect(sim.mode).toBe('CHAOS');
+    expect(sim.chaosBlend).toBeGreaterThan(0.8);
+    expect(sim.treeBlend).toBeLessThan(0.3);
+    sim.onGesture('NONE');
+    run(sim, 4.5);
+    expect(sim.mode).toBe('TREE');
+    expect(sim.treeBlend).toBeGreaterThan(0.99);
+    expect(maxTreeError(sim)).toBeLessThan(6);
+    expect(sim.chaosBlend).toBeLessThan(0.02);
+
+    // A full reset clears Christmas and brings every mode back.
+    sim.reset();
+    expect(sim.christmas).toBe(false);
+    expect(sim.mode).toBe('REST');
+    expect(sim.treeBlend).toBe(0);
     sim.setChargeForTest(0.2);
     sim.onGesture('PALM');
     expect(sim.burstKind).toBe('BLAST');
-  });
+  }, 20000);
 
   it('ignores a palm edge during an active burst', () => {
     const sim = new Sim();
@@ -317,7 +378,7 @@ describe('devil horns: chaos', () => {
 });
 
 describe('screen-wide roaming in play', () => {
-  it('lets a full blast carry balls past the globe and then gathers them home', () => {
+  it('lets a full blast carry balls past the globe and then gathers them into the Christmas tree', () => {
     const sim = new Sim(3);
     sim.setScreenBounds(240, 170);
     sim.setChargeForTest(1, true);
@@ -334,12 +395,15 @@ describe('screen-wide roaming in play', () => {
       expect(Math.abs(sim.worldPos[i * 3 + 1])).toBeLessThanOrEqual(171.6);
     }
     run(sim, 5.5);
-    let maxOffset = 0;
+    expect(sim.christmas).toBe(true);
+    expect(sim.mode).toBe('TREE');
+    expect(sim.treeBlend).toBeGreaterThan(0.99);
+    expect(maxTreeError(sim)).toBeLessThan(5);
+    // The settled tree stays inside the play viewport.
     for (let i = 0; i < N; i++) {
-      const i3 = i * 3;
-      maxOffset = Math.max(maxOffset, Math.hypot(sim.d[i3], sim.d[i3 + 1], sim.d[i3 + 2]));
+      expect(Math.abs(sim.worldPos[i * 3])).toBeLessThanOrEqual(241.6);
+      expect(Math.abs(sim.worldPos[i * 3 + 1])).toBeLessThanOrEqual(171.6);
     }
-    expect(maxOffset).toBeLessThan(5);
     assertFinite(sim);
   }, 20000);
 
@@ -441,15 +505,80 @@ describe('colour: motion excites, stillness returns to blue', () => {
     expect(Math.abs(sim.omega - 0.1)).toBeLessThan(0.01);
   });
 
-  it('returns every ball to blue within 2.5 s after a burst', () => {
+  it('returns every ball to blue within 2.5 s after a quiet scatter', () => {
     const sim = new Sim();
     sim.R_bound = 200;
-    sim.setChargeForTest(1, true);
     sim.onGesture('PALM');
-    run(sim, 0.3);
-    expect(maxExcitation(sim)).toBeGreaterThan(0.5);
-    run(sim, 4.0);
+    run(sim, 0.25);
+    expect(sim.burstKind).toBe('SPREAD');
+    expect(maxExcitation(sim)).toBeGreaterThan(0.2);
+    run(sim, 2.5);
+    expect(sim.christmas).toBe(false);
     expect(maxExcitation(sim)).toBeLessThan(0.03);
+  });
+});
+
+describe('Christmas tree layout and palette', () => {
+  it('lays out all 1,000 balls as a crisp tree with body, lights, trunk and star', () => {
+    const tree = buildTreeTargets(N);
+    expect(tree.pos.length).toBe(N * 3);
+    expect(tree.kind.length).toBe(N);
+    expect(tree.tint.length).toBe(N);
+    const { body, light, trunk, star } = tree.counts;
+    expect(body + light + trunk + star).toBe(N);
+    expect(light).toBeGreaterThan(50);
+    expect(trunk).toBeGreaterThan(10);
+    expect(star).toBeGreaterThan(10);
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    let minPair = Infinity;
+    for (let i = 0; i < N; i++) {
+      const i3 = i * 3;
+      expect(Number.isFinite(tree.pos[i3])).toBe(true);
+      expect(Number.isFinite(tree.pos[i3 + 1])).toBe(true);
+      expect(Number.isFinite(tree.pos[i3 + 2])).toBe(true);
+      expect([TREE_BODY, TREE_LIGHT, TREE_TRUNK, TREE_STAR]).toContain(tree.kind[i]);
+      minX = Math.min(minX, tree.pos[i3]);
+      maxX = Math.max(maxX, tree.pos[i3]);
+      minY = Math.min(minY, tree.pos[i3 + 1]);
+      maxY = Math.max(maxY, tree.pos[i3 + 1]);
+    }
+    for (let i = 0; i < N; i++) {
+      for (let j = i + 1; j < N; j++) {
+        const d = Math.hypot(
+          tree.pos[i * 3] - tree.pos[j * 3],
+          tree.pos[i * 3 + 1] - tree.pos[j * 3 + 1],
+          tree.pos[i * 3 + 2] - tree.pos[j * 3 + 2],
+        );
+        if (d < minPair) minPair = d;
+      }
+    }
+    expect(minPair).toBeGreaterThan(3.4);
+    expect(maxX - minX).toBeLessThan(80);
+    expect(maxY).toBeGreaterThan(55); // star above the tiers
+    expect(minY).toBeLessThan(-60); // trunk below the tiers
+    // Deterministic and cached across simulations.
+    expect(buildTreeTargets(N)).toBe(tree);
+  });
+
+  it('paints green foliage, a brown trunk, a gold star and vivid twinkling lights', () => {
+    const out = new Float32Array(3);
+    const bodyE = treePalette(TREE_BODY, 0.5, 0.3, 1.2, out);
+    expect(out[1]).toBeGreaterThan(out[0]);
+    expect(out[1]).toBeGreaterThan(out[2]);
+    treePalette(TREE_TRUNK, 0.5, 0.3, 1.2, out);
+    expect(out[0]).toBeGreaterThan(out[1]);
+    expect(out[1]).toBeGreaterThan(out[2]);
+    treePalette(TREE_STAR, 0.5, 0.3, 1.2, out);
+    expect(out[0]).toBeGreaterThan(0.5);
+    expect(out[1]).toBeGreaterThan(0.4);
+    expect(out[2]).toBeLessThan(out[1]);
+    const lightE = treePalette(TREE_LIGHT, 0, 0.3, 1.2, out);
+    expect(lightE).toBeGreaterThan(bodyE + 0.3);
+    for (let c = 0; c < XMAS_LIGHT_COLORS.length; c++) {
+      const e = treePalette(TREE_LIGHT, c, 0.1, 0.4, out);
+      expect(Math.max(out[0], out[1], out[2])).toBeGreaterThan(0.3);
+      expect(e).toBeGreaterThan(0.5);
+    }
   });
 });
 
