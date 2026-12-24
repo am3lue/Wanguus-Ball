@@ -122,6 +122,9 @@ export class OrbEngine {
   private time = 0;
   private xmasSky = 0;
 
+  // camera orbit / zoom (drag to rotate, scroll to zoom)
+  private orbitAngle = 0;
+
   // scratch
   private readonly tmpColor = new Float32Array(3);
   private readonly treeColor = new Float32Array(3);
@@ -330,6 +333,28 @@ export class OrbEngine {
   getZoom(): number {
     return this.zoom;
   }
+  getCameraOrbit(): number {
+    return this.orbitAngle;
+  }
+
+  /** Rotate the camera around the world origin (radians, +yaw). Used by drag. */
+  setCameraOrbit(angle: number): void {
+    const TAU = Math.PI * 2;
+    this.orbitAngle = ((angle % TAU) + TAU) % TAU;
+  }
+
+  /** Zoom factor applied to px-per-mm. 1 = default. Used by scroll/pinch. */
+  setZoom(z: number): void {
+    this.zoom = Math.max(0.45, Math.min(2.6, z));
+  }
+
+  /** Override the Christmas formation: 'tree' / 'sphere' / null (default). */
+  setFormation(f: 'tree' | 'sphere' | null): void {
+    this.sim.setFormation(f);
+  }
+  getFormation(): 'tree' | 'sphere' | null {
+    return this.sim.getFormation();
+  }
   getRenderInfo(): { calls: number; triangles: number } {
     return { calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles };
   }
@@ -456,8 +481,22 @@ export class OrbEngine {
     this.camera.right = W / (2 * px);
     this.camera.top = H / (2 * px);
     this.camera.bottom = -H / (2 * px);
-    this.camera.position.x = (W / 2 - this.curAx) / px;
-    this.camera.position.y = (this.curAy - H / 2) / px;
+    // Base camera position centred on the view anchor.
+    let cx = (W / 2 - this.curAx) / px;
+    let cy = (this.curAy - H / 2) / px;
+    // Drag orbit: rotate the camera position around the world origin so the
+    // tree can be viewed from any yaw while staying orthographic.
+    if (this.orbitAngle !== 0) {
+      const ca = Math.cos(this.orbitAngle);
+      const sa = Math.sin(this.orbitAngle);
+      const rx = cx * ca - cy * sa;
+      const ry = cx * sa + cy * ca;
+      cx = rx;
+      cy = ry;
+    }
+    this.camera.position.x = cx;
+    this.camera.position.y = cy;
+    this.camera.position.z = 100;
     this.camera.updateProjectionMatrix();
 
     // In play, balls may travel across the whole viewport (box bounds in world

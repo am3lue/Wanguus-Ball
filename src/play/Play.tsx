@@ -5,6 +5,7 @@ import type { Gesture } from '../engine/constants';
 import { TrackerClient } from '../input/TrackerClient';
 import type { TrackerErrorInfo, TrackerStatus } from '../input/protocol';
 import { useTelemetry } from '../state/telemetry';
+import XmasUI from './XmasUI';
 
 type PlayEngine = OrbEngine | FallbackEngine;
 
@@ -265,6 +266,29 @@ export default function Play({
     engine.setGesture('NONE');
   }, [engine]);
 
+  const onSetFormation = useCallback(
+    (f: 'tree' | 'sphere' | null) => {
+      if (!engine) return;
+      engine.setFormation(f);
+    },
+    [engine],
+  );
+
+  const onSetCameraOrbit = useCallback((angle: number) => {
+    if (!engine) return;
+    engine.setCameraOrbit(angle);
+  }, [engine]);
+
+  const onSetZoom = useCallback((z: number) => {
+    if (!engine) return;
+    engine.setZoom(z);
+  }, [engine]);
+
+  const handleChaos = useCallback((down: boolean) => {
+    if (!engine || paused) return;
+    engine.setGesture(down ? ('DEVIL' as Gesture) : ('NONE' as Gesture));
+  }, [engine, paused]);
+
   useEffect(() => {
     if (!engine) return;
     const isTyping = (target: EventTarget | null): boolean => {
@@ -297,6 +321,9 @@ export default function Play({
       } else if (k === 'r') {
         if (e.repeat) return;
         resetSphere();
+      } else if (k === ' ' && christmasRef.current) {
+        e.preventDefault();
+        onTogglePaused();
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -577,6 +604,10 @@ export default function Play({
         <p className="prompt" aria-live="polite" data-testid="prompt">
           {paused ? 'Paused.' : prompt}
         </p>
+        {/* Bottom controls: all four outside Christmas; once the tree is up only
+             Chaos remains here (matching the pre-existing .controls contract),
+             while XmasUI adds the dashboard, mode panel, sound and bottom
+             instructions on top of it. */}
         <div className="controls" role="group" aria-label="Touch and pointer controls">
           {!christmas && (
             <>
@@ -616,27 +647,60 @@ export default function Play({
                 <span className="ctrl-glyph" aria-hidden="true">✌</span>
                 <span>Stir</span>
               </button>
+              <button
+                type="button"
+                className={`ctrl ctrl-chaos ${telemetry.gesture === 'DEVIL' ? 'is-active' : ''}`}
+                onPointerDown={onChaosDown}
+                onPointerUp={onChaosUp}
+                onPointerCancel={onChaosUp}
+                onLostPointerCapture={onChaosUp}
+                onContextMenu={(e) => e.preventDefault()}
+                aria-label="Chaos (devil horns): hold"
+              >
+                <span className="ctrl-glyph" aria-hidden="true">🤘</span>
+                <span>Chaos</span>
+              </button>
             </>
           )}
-          <button
-            type="button"
-            className={`ctrl ctrl-chaos ${telemetry.gesture === 'DEVIL' ? 'is-active' : ''}`}
-            onPointerDown={onChaosDown}
-            onPointerUp={onChaosUp}
-            onPointerCancel={onChaosUp}
-            onLostPointerCapture={onChaosUp}
-            onContextMenu={(e) => e.preventDefault()}
-            aria-label="Chaos (devil horns): hold"
-          >
-            <span className="ctrl-glyph" aria-hidden="true">🤘</span>
-            <span>Chaos</span>
-          </button>
+          {christmas && (
+            <button
+              type="button"
+              className={`ctrl ctrl-chaos ${telemetry.gesture === 'DEVIL' ? 'is-active' : ''}`}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                handleChaos(true);
+              }}
+              onPointerUp={(_e) => handleChaos(false)}
+              onPointerCancel={(_e) => handleChaos(false)}
+              onContextMenu={(e) => e.preventDefault()}
+              aria-label="Chaos (devil horns): hold"
+            >
+              <span className="ctrl-glyph" aria-hidden="true">🤘</span>
+              <span>Chaos</span>
+            </button>
+          )}
         </div>
+
+        {/* Christmas immersive UI: dashboard, mode panel, sound and bottom
+             instructions. XmasUI's own world canvas handles drag/zoom/tap. */}
+        {christmas && (
+          <XmasUI
+            engine={engine}
+            engineReady={engineReady}
+            paused={paused}
+            onTogglePaused={onTogglePaused}
+            onSetFormation={onSetFormation}
+            onSetCameraOrbit={onSetCameraOrbit}
+            onSetZoom={onSetZoom}
+            onExit={onExit}
+          />
+        )}
+
         <p className="play-hint">
           {christmas ? (
             <>
               Only the horns remain: hold <kbd>C</kbd> for chaos · <kbd>R</kbd> resets ·{' '}
-              <kbd>Esc</kbd> leaves
+              <kbd>Esc</kbd> leaves · <kbd>Space</kbd> pause
               {reducedMotion ? ' · reduced motion is on' : ''}
             </>
           ) : (

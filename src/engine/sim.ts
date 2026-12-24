@@ -139,6 +139,10 @@ export class Sim {
   /** A charged blast is in flight; the tree assembles when the burst ends. */
   private treePending = false;
   private treeSettleTimer = 0;
+  /** Formation override: 'tree' pulls balls to the tree layout, 'sphere'
+   *  returns them to the spherical shell. Null = default behaviour (tree when
+   *  christmas, sphere otherwise). Used by TREE / SPHERE mode switching. */
+  private formationOverride: 'tree' | 'sphere' | null = null;
   runEnergy = 0;
   charge = 0; // exposes "stored E consumed at blast" as E_relStorage for tint
   latched = false;
@@ -247,6 +251,16 @@ export class Sim {
     this.cursor.y = y;
     this.cursor.vx = vx;
     this.cursor.vy = vy;
+  }
+
+  /** Override the Christmas formation: 'tree' = tree layout, 'sphere' =
+   *  spherical shell, null = default (tree when christmas). */
+  setFormation(f: 'tree' | 'sphere' | null): void {
+    this.formationOverride = f;
+  }
+
+  getFormation(): 'tree' | 'sphere' | null {
+    return this.formationOverride;
   }
 
   /** Keep the collision pass active for a while after motion, then skip it when idle. */
@@ -554,7 +568,14 @@ export class Sim {
     const tauChaos = chaosTarget > this.chaosBlend ? CHAOS_TAU_IN : CHAOS_TAU_OUT;
     this.chaosBlend += (chaosTarget - this.chaosBlend) * (1 - Math.exp(-h / tauChaos));
     if (this.chaosBlend < 1e-4 && chaosTarget === 0) this.chaosBlend = 0;
-    const treeTarget = this.christmas && this.mode !== 'CHAOS' ? 1 : 0;
+    // Formation override: TREE mode pulls to the tree, SPHERE mode pulls back
+    // to the spherical shell while keeping christmas colours active.
+    let treeTarget: number;
+    if (this.christmas && this.mode !== 'CHAOS') {
+      treeTarget = this.formationOverride === 'sphere' ? 0 : 1;
+    } else {
+      treeTarget = 0;
+    }
     const tauTree = treeTarget > this.treeBlend ? 0.55 : 0.28;
     this.treeBlend += (treeTarget - this.treeBlend) * (1 - Math.exp(-h / tauTree));
     if (this.treeBlend < 1e-4 && treeTarget === 0) this.treeBlend = 0;

@@ -101,6 +101,26 @@ export class FallbackEngine {
     return 1;
   }
 
+  getCameraOrbit(): number {
+    return 0;
+  }
+
+  setCameraOrbit(_angle: number): void {
+    // Fallback has no 3D camera; orbit is a no-op.
+  }
+
+  setZoom(_z: number): void {
+    // Fallback has no zoom; no-op.
+  }
+
+  setFormation(_f: 'tree' | 'sphere' | null): void {
+    this.sim.setFormation(_f);
+  }
+
+  getFormation(): 'tree' | 'sphere' | null {
+    return this.sim.getFormation();
+  }
+
   getRenderInfo(): { calls: number; triangles: number } {
     return { calls: 0, triangles: 0 };
   }
