@@ -16,6 +16,7 @@ import {
 } from './materials';
 import { createSwordGeometry } from './sword';
 import { treePalette, XMAS_HALO_GOLD, XMAS_NIGHT_RGB } from './xmas';
+import { mulberry32 } from './fibonacci';
 
 export type View = 'landing' | 'play';
 
@@ -64,6 +65,8 @@ export class OrbEngine {
   private readonly swords: THREE.InstancedMesh;
   private readonly colorAttr: THREE.InstancedBufferAttribute;
   private readonly energyAttr: THREE.InstancedBufferAttribute;
+  private readonly depthAttr: THREE.InstancedBufferAttribute;
+  private readonly crowdAttr: THREE.InstancedBufferAttribute;
   private readonly trails: THREE.LineSegments;
   private readonly trailPos: Float32Array;
   private readonly trailCol: Float32Array;
@@ -123,6 +126,16 @@ export class OrbEngine {
   private readonly meanColor = new Float32Array(3);
   private readonly clearColor = new THREE.Color(0, 0, 0);
 
+  // spatial hash for packed-neighbour shading (cell size in mm)
+  private static readonly CROWD_CELL = 9;
+  private readonly crowdHead = new Int32Array(2048);
+  private readonly crowdNext = new Int32Array(N);
+  private readonly crowdCX = new Int16Array(N);
+  private readonly crowdCY = new Int16Array(N);
+  private readonly crowdCZ = new Int16Array(N);
+  private readonly crowdCount = new Uint16Array(N);
+  private readonly crowdOut = new Float32Array(N);
+
   constructor(canvas: HTMLCanvasElement, opts: EngineOptions = {}) {
     this.canvas = canvas;
     this.onTelemetry = opts.onTelemetry;
@@ -156,6 +169,27 @@ export class OrbEngine {
     this.energyAttr.setUsage(THREE.DynamicDrawUsage);
     geometry.setAttribute('aColor', this.colorAttr);
     geometry.setAttribute('aEnergy', this.energyAttr);
+
+    // Per-ball glass character: slight, fixed variation in roughness and tint
+    // so no two balls look identical even before their spin separates them.
+    const roughArr = new Float32Array(N);
+    const tintArr = new Float32Array(N);
+    const glassRnd = mulberry32(0x91a55b01);
+    for (let i = 0; i < N; i++) {
+      roughArr[i] = 0.10 + 0.42 * glassRnd();
+      tintArr[i] = glassRnd();
+    }
+    const roughAttr = new THREE.InstancedBufferAttribute(roughArr, 1);
+    const tintAttr = new THREE.InstancedBufferAttribute(tintArr, 1);
+    this.depthAttr = new THREE.InstancedBufferAttribute(new Float32Array(N), 1);
+    this.depthAttr.setUsage(THREE.DynamicDrawUsage);
+    this.crowdAttr = new THREE.InstancedBufferAttribute(new Float32Array(N), 1);
+    this.crowdAttr.setUsage(THREE.DynamicDrawUsage);
+    geometry.setAttribute('aRough', roughAttr);
+    geometry.setAttribute('aTint', tintAttr);
+    geometry.setAttribute('aDepth', this.depthAttr);
+    geometry.setAttribute('aCrowd', this.crowdAttr);
+
     const orbMaterial = createOrbMaterial();
     this.mesh = new THREE.InstancedMesh(geometry, orbMaterial, N);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -206,7 +240,7 @@ export class OrbEngine {
     // --- post-processing
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(1024, 1024), 0.8, 0.55, 0.78);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(1024, 1024), 0.8, 0.55, 0.86);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
 
@@ -518,6 +552,10 @@ export class OrbEngine {
     const matrices = this.mesh.instanceMatrix.array as Float32Array;
     const colors = this.colorAttr.array as Float32Array;
     const energies = this.energyAttr.array as Float32Array;
+    const depths = this.depthAttr.array as Float32Array;
+    const crowds = this.crowdAttr.array as Float32Array;
+    this.computeCrowding(world);
+    const crowdOut = this.crowdOut;
     const swordBlend = clamp(sim.swordBlend, 0, 1);
     const treeBlend = clamp(sim.treeBlend, 0, 1);
     const paletteTime = this.reducedMotion ? 0 : this.time;
@@ -553,6 +591,9 @@ export class OrbEngine {
 
       const e = ex[i];
       meanE += e;
+      // Fake depth (z toward the camera = 1) and packed-neighbour shading.
+      depths[i] = clamp((world[i3 + 2] + 62) / 124, 0, 1);
+      crowds[i] = crowdOut[i];
       // While morphed into swords, blend the palette toward saturated gold →
       // ember (skipping the warm-white top stop) so the blades keep their
       // shape and colour against the bloom.
@@ -629,6 +670,8 @@ export class OrbEngine {
     }
     this.colorAttr.needsUpdate = true;
     this.energyAttr.needsUpdate = true;
+    this.depthAttr.needsUpdate = true;
+    this.crowdAttr.needsUpdate = true;
 
     // ---- trails
     const showTrails = !this.reducedMotion && meanE > 0.012 && this.quality < 2 && treeBlend < 0.5;
@@ -728,11 +771,67 @@ export class OrbEngine {
     }
     // Chaos scatters a thousand bright points over the whole screen; ease the
     // bloom so their individual colours (and the dark sky) stay readable.
-    // The tree's lights carry their own emissive energy, so nibble only a
-    // little bloom back to keep every bauble crisp.
-    strength *= (1 - 0.65 * sim.chaosBlend) * (1 - 0.55 * swordBlend) * (1 - 0.12 * treeBlend);
+    // The tree's body balls are matte foliage, not emitters: pull bloom back
+    // harder there so only the fairy lights and highlights glow, never a
+    // washed-out green fog.
+    strength *= (1 - 0.65 * sim.chaosBlend) * (1 - 0.55 * swordBlend) * (1 - 0.42 * treeBlend);
     this.bloom.strength = this.reducedMotion ? Math.min(strength, 0.22) : strength;
     this.bloom.enabled = this.quality < 2;
+  }
+
+  /**
+   * Count each ball's neighbours within one 9 mm cell and map that to a soft
+   * shading value in [0,1]. Tightly packed regions (charged shell, tree
+   * foliage) darken slightly, giving depth and separation for free.
+   */
+  private computeCrowding(world: Float32Array): void {
+    const CELL = OrbEngine.CROWD_CELL;
+    const inv = 1 / CELL;
+    const head = this.crowdHead;
+    const next = this.crowdNext;
+    const cxA = this.crowdCX, cyA = this.crowdCY, czA = this.crowdCZ;
+    const counts = this.crowdCount;
+    head.fill(-1);
+    counts.fill(0);
+    for (let i = 0; i < N; i++) {
+      const i3 = i * 3;
+      const cx = Math.floor(world[i3] * inv) + 1024;
+      const cy = Math.floor(world[i3 + 1] * inv) + 1024;
+      const cz = Math.floor(world[i3 + 2] * inv) + 1024;
+      cxA[i] = cx; cyA[i] = cy; czA[i] = cz;
+      const h = ((cx * 73856093) ^ (cy * 19349663) ^ (cz * 83492791)) & 2047;
+      next[i] = head[h];
+      head[h] = i;
+    }
+    const cutoff2 = CELL * CELL;
+    for (let i = 0; i < N; i++) {
+      const i3 = i * 3;
+      const cx = cxA[i], cy = cyA[i], cz = czA[i];
+      const xi = world[i3], yi = world[i3 + 1], zi = world[i3 + 2];
+      for (let dz = -1; dz <= 1; dz++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = cx + dx, ny = cy + dy, nz = cz + dz;
+            let j = head[((nx * 73856093) ^ (ny * 19349663) ^ (nz * 83492791)) & 2047];
+            while (j !== -1) {
+              if (j > i && cxA[j] === nx && cyA[j] === ny && czA[j] === nz) {
+                const j3 = j * 3;
+                const rx = xi - world[j3], ry = yi - world[j3 + 1], rz = zi - world[j3 + 2];
+                if (rx * rx + ry * ry + rz * rz < cutoff2) {
+                  counts[i]++;
+                  counts[j]++;
+                }
+              }
+              j = next[j];
+            }
+          }
+        }
+      }
+    }
+    const out = this.crowdOut;
+    for (let i = 0; i < N; i++) {
+      out[i] = clamp((counts[i] - 5) / 12, 0, 1);
+    }
   }
 
   private emitTelemetry(): void {

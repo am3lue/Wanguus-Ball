@@ -421,6 +421,41 @@ export class Sim {
     this.latched = latched;
   }
 
+  /**
+   * Development preview only: jump straight to the finished, settled tree
+   * (used by `?preview=tree`). Produces the same state the blast resolves into.
+   */
+  previewTree(): void {
+    this.reset();
+    this.christmas = true;
+    this.mode = 'TREE';
+    this.treeBlend = 1;
+    this.treeSettleTimer = 3.5;
+    this.omega = 0;
+    this.R = R0;
+    // x = Qᵀ · treePos so computeWorld() places every ball on its tree target.
+    const qx = this.q[0], qy = this.q[1], qz = this.q[2], qw = this.q[3];
+    const r00 = 1 - 2 * (qy * qy + qz * qz), r01 = 2 * (qx * qy - qw * qz), r02 = 2 * (qx * qz + qw * qy);
+    const r10 = 2 * (qx * qy + qw * qz), r11 = 1 - 2 * (qx * qx + qz * qz), r12 = 2 * (qy * qz - qw * qx);
+    const r20 = 2 * (qx * qz - qw * qy), r21 = 2 * (qy * qz + qw * qx), r22 = 1 - 2 * (qx * qx + qy * qy);
+    this.u.fill(0);
+    for (let i = 0; i < N; i++) {
+      const i3 = i * 3;
+      const tx = this.treePos[i3], ty = this.treePos[i3 + 1], tz = this.treePos[i3 + 2];
+      const lx = r00 * tx + r10 * ty + r20 * tz;
+      const ly = r01 * tx + r11 * ty + r21 * tz;
+      const lz = r02 * tx + r12 * ty + r22 * tz;
+      this.x[i3] = lx;
+      this.x[i3 + 1] = ly;
+      this.x[i3 + 2] = lz;
+      this.d[i3] = lx - this.R * this.sites[i3];
+      this.d[i3 + 1] = ly - this.R * this.sites[i3 + 1];
+      this.d[i3 + 2] = lz - this.R * this.sites[i3 + 2];
+    }
+    this.computeWorld();
+    this.excitation.fill(0);
+  }
+
   private step(h: number): void {
     this.simTime += h;
     this.time += h;

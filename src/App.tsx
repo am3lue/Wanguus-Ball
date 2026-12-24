@@ -45,12 +45,14 @@ const FLAKES: Array<{ style: CSSProperties; className: string }> = Array.from({ 
   };
 });
 
-function readLocation(): { view: View; fallback: boolean } {
+function readLocation(): { view: View; fallback: boolean; previewTree: boolean } {
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
   const params = new URLSearchParams(window.location.search);
   return {
     view: path === '/play' ? 'play' : 'landing',
     fallback: params.get('mode') === 'fallback',
+    // Development-only shortcut: shows the finished tree immediately.
+    previewTree: import.meta.env.DEV && params.get('preview') === 'tree',
   };
 }
 
@@ -102,6 +104,7 @@ export default function App() {
     }
     engine.setReducedMotion(reducedMotion);
     engine.setView(view);
+    if (initial.current.previewTree) engine.sim.previewTree();
     engine.start();
     setEngineReady(true);
     return () => {
