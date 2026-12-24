@@ -26,7 +26,66 @@ html[data-xmas='on'] .landing {
   z-index: 2;
 }
 
-/* ------------------------------------------------ falling snow */
+/* ------------------------------------------------ night sky, stars, vignette */
+.xmas-sky {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+  --tree-x: 50%;
+  --tree-y: 82%;
+  background:
+    radial-gradient(ellipse 34% 16% at var(--tree-x) var(--tree-y), rgba(255, 176, 78, 0.2), rgba(255, 176, 78, 0) 70%),
+    radial-gradient(ellipse 72% 52% at 50% -8%, rgba(20, 56, 98, 0.52), rgba(20, 56, 98, 0) 68%),
+    radial-gradient(ellipse 122% 96% at 50% 46%, rgba(1, 5, 12, 0) 46%, rgba(1, 5, 12, 0.58) 100%),
+    linear-gradient(
+      180deg,
+      rgba(2, 10, 22, 0.58) 0%,
+      rgba(5, 19, 35, 0.14) 32%,
+      rgba(3, 12, 23, 0) 58%,
+      rgba(1, 6, 12, 0.4) 100%
+    );
+}
+
+.xmas-sky.is-landing {
+  --tree-x: 70%;
+  --tree-y: 80%;
+}
+
+.xmas-sky::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 40% 0;
+  background-image:
+    radial-gradient(circle, rgba(235, 246, 255, 0.82) 0 1px, transparent 1.5px),
+    radial-gradient(circle, rgba(200, 226, 255, 0.58) 0 1px, transparent 1.5px),
+    radial-gradient(circle, rgba(255, 240, 210, 0.62) 0 1.15px, transparent 1.7px);
+  background-size:
+    173px 131px,
+    251px 197px,
+    337px 263px;
+  background-position:
+    18px 24px,
+    74px 56px,
+    130px 12px;
+  opacity: 0.66;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.55) 48%, transparent 88%);
+  mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.55) 48%, transparent 88%);
+  animation: xmas-stars 9s ease-in-out infinite;
+}
+
+@keyframes xmas-stars {
+  0%,
+  100% {
+    opacity: 0.56;
+  }
+  50% {
+    opacity: 0.78;
+  }
+}
+
+/* ------------------------------------------------ falling snow, three depth layers */
 .snowfall {
   position: fixed;
   inset: 0;
@@ -37,7 +96,7 @@ html[data-xmas='on'] .landing {
 
 .snowflake {
   position: absolute;
-  top: -14px;
+  top: -18px;
   border-radius: 50%;
   background: radial-gradient(
     circle at 35% 35%,
@@ -45,64 +104,136 @@ html[data-xmas='on'] .landing {
     rgba(255, 255, 255, 0.72) 52%,
     rgba(255, 255, 255, 0) 74%
   );
-  box-shadow: 0 0 6px rgba(234, 246, 255, 0.55);
   animation: snow-fall linear infinite;
   will-change: transform;
 }
 
+.snowflake.is-far {
+  z-index: 1;
+  filter: blur(0.25px);
+  box-shadow: 0 0 3px rgba(234, 246, 255, 0.35);
+}
+
+.snowflake.is-mid {
+  z-index: 2;
+  filter: blur(0.2px);
+  box-shadow: 0 0 5px rgba(234, 246, 255, 0.48);
+}
+
+.snowflake.is-near {
+  z-index: 3;
+  filter: blur(0.9px);
+  box-shadow: 0 0 9px rgba(234, 246, 255, 0.42);
+}
+
 @keyframes snow-fall {
   0% {
-    transform: translate3d(0, -10vh, 0);
+    transform: translate3d(0, -12vh, 0);
   }
   50% {
     transform: translate3d(calc(var(--drift, 0px) * 0.45), 50vh, 0);
   }
   100% {
-    transform: translate3d(var(--drift, 0px), 110vh, 0);
+    transform: translate3d(var(--drift, 0px), 112vh, 0);
   }
 }
 
-/* ------------------------------------------------ string of lights along the top */
+/* ------------------------------------------------ sagging string of lights along the top */
 .xmas-lights {
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
-  height: 12px;
+  height: 46px;
   z-index: 4;
   pointer-events: none;
-  background: linear-gradient(
-    to bottom,
-    rgba(255, 255, 255, 0.22) 0,
-    rgba(255, 255, 255, 0.22) 1px,
-    transparent 1px
-  );
+}
+
+.xmas-wire {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 24px;
+  overflow: visible;
+  display: block;
+}
+
+.xmas-wire path {
+  fill: none;
+  stroke: rgba(13, 21, 31, 0.96);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.55)) drop-shadow(0 0 1.5px rgba(174, 206, 236, 0.35));
 }
 
 .xmas-bulb {
   position: absolute;
-  top: 0;
-  width: 8px;
-  height: 11px;
-  margin-left: -4px;
-  border-radius: 1px 1px 5px 5px;
-  background: currentColor;
+  width: 9px;
+  height: 13px;
+  margin-left: -4.5px;
+  border-radius: 2px 2px 6px 6px;
+  background-color: currentColor;
+  background-image: radial-gradient(
+    circle at 35% 28%,
+    rgba(255, 255, 255, 0.92) 0 16%,
+    rgba(255, 255, 255, 0.16) 34%,
+    transparent 52%
+  );
   box-shadow:
     0 0 8px currentColor,
-    0 0 18px rgba(255, 255, 255, 0.16);
+    0 0 20px rgba(255, 255, 255, 0.14);
+  transform-origin: 50% 0;
   animation: xmas-twinkle 2.6s ease-in-out infinite;
   opacity: 0.95;
+}
+
+.xmas-bulb::before {
+  content: '';
+  position: absolute;
+  top: -3px;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  margin-left: -2.5px;
+  border-radius: 1px;
+  background: #131c27;
+  box-shadow: inset 0 1px 0 rgba(190, 215, 240, 0.35);
+}
+
+.xmas-bulb::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 2px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.7);
 }
 
 @keyframes xmas-twinkle {
   0%,
   100% {
-    filter: brightness(1.12);
-    opacity: 0.95;
+    filter: brightness(1.14);
+    opacity: 1;
+    transform: scale(1);
   }
-  50% {
-    filter: brightness(0.62);
-    opacity: 0.6;
+  36% {
+    filter: brightness(0.7);
+    opacity: var(--bulb-dim, 0.5);
+    transform: scale(0.97);
+  }
+  62% {
+    filter: brightness(1.02);
+    opacity: 0.9;
+    transform: scale(1.02);
+  }
+  80% {
+    filter: brightness(0.84);
+    opacity: calc(var(--bulb-dim, 0.5) + 0.14);
+    transform: scale(0.99);
   }
 }
 
@@ -115,6 +246,7 @@ html[data-xmas='on'] .chip {
 .chip-xmas {
   color: #ffe6a8;
   border-color: rgba(255, 209, 102, 0.55);
+  box-shadow: 0 0 18px rgba(255, 176, 80, 0.12);
 }
 
 .chip-xmas .chip-dot {
@@ -127,8 +259,32 @@ html[data-xmas='on'] .bar-btn {
 }
 
 html[data-xmas='on'] .hud-card {
-  background: rgba(4, 16, 28, 0.68);
-  border-color: rgba(196, 226, 255, 0.2);
+  background:
+    linear-gradient(135deg, rgba(255, 182, 92, 0.11), rgba(255, 182, 92, 0) 40%),
+    rgba(4, 16, 28, 0.68);
+  border-color: rgba(255, 204, 134, 0.28);
+  box-shadow:
+    0 0 30px rgba(255, 168, 76, 0.12),
+    inset 0 0 26px rgba(255, 168, 76, 0.06);
+}
+
+html[data-xmas='on'] .hud-card::after {
+  content: '';
+  position: absolute;
+  top: 14px;
+  bottom: 14px;
+  left: -1px;
+  width: 2px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to bottom,
+    rgba(255, 192, 102, 0),
+    rgba(255, 199, 114, 0.95) 42%,
+    rgba(255, 168, 76, 0.45) 72%,
+    rgba(255, 168, 76, 0)
+  );
+  box-shadow: 0 0 14px rgba(255, 176, 80, 0.75);
+  pointer-events: none;
 }
 
 .hud-xmas {
@@ -300,9 +456,21 @@ html[data-xmas='on'] .footer {
   }
 }
 
+@media (max-width: 900px) {
+  .xmas-sky.is-landing {
+    --tree-x: 50%;
+    --tree-y: 72%;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .snowfall {
     display: none;
+  }
+
+  .xmas-sky::before {
+    animation: none;
+    opacity: 0.64;
   }
 
   .xmas-bulb {

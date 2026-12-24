@@ -5,45 +5,72 @@ import type { View } from './engine/Engine';
 import { FallbackEngine } from './engine/FallbackEngine';
 import { telemetryStore, useChristmas } from './state/telemetry';
 import { usePrefersReducedMotion } from './hooks';
+import { mulberry32 } from './engine/fibonacci';
 import Landing from './landing/Landing';
 import Play from './play/Play';
 
 // Deterministic snowflake field and light string for the Christmas theme.
+// Snow is split across three depth layers (far/mid/near) for parallax:
+// far flakes are small and slow, near ones large, soft and wind-driven.
+const SNOW_LAYERS = [
+  { key: 'far', count: 20, size: [1.1, 1.9], duration: [16, 23], drift: [-34, 34], opacity: [0.22, 0.42], seed: 0x51a0f1 },
+  { key: 'mid', count: 14, size: [2.1, 3.3], duration: [10, 16], drift: [-58, 58], opacity: [0.45, 0.72], seed: 0x51a0f2 },
+  { key: 'near', count: 10, size: [3.7, 5.8], duration: [6.5, 10.5], drift: [-92, 92], opacity: [0.7, 0.94], seed: 0x51a0f3 },
+] as const;
+
+const FLAKES: Array<{ style: CSSProperties; className: string }> = SNOW_LAYERS.flatMap((layer) => {
+  const rnd = mulberry32(layer.seed);
+  return Array.from({ length: layer.count }, (_, i) => {
+    const span = 100 / layer.count;
+    const left = (i + 0.5) * span + (rnd() - 0.5) * span * 0.62;
+    const size = layer.size[0] + rnd() * (layer.size[1] - layer.size[0]);
+    const duration = layer.duration[0] + rnd() * (layer.duration[1] - layer.duration[0]);
+    const delay = -(rnd() * duration);
+    const drift = layer.drift[0] + rnd() * (layer.drift[1] - layer.drift[0]);
+    const opacity = layer.opacity[0] + rnd() * (layer.opacity[1] - layer.opacity[0]);
+    return {
+      className: `snowflake is-${layer.key}`,
+      style: {
+        left: `${left.toFixed(2)}%`,
+        width: `${size.toFixed(2)}px`,
+        height: `${size.toFixed(2)}px`,
+        opacity: Number(opacity.toFixed(2)),
+        animationDuration: `${duration.toFixed(2)}s`,
+        animationDelay: `${delay.toFixed(2)}s`,
+        '--drift': `${drift.toFixed(1)}px`,
+      } as CSSProperties,
+    };
+  });
+});
+
 const XMAS_BULB_COLORS = ['#ff3b30', '#ffd166', '#2ee67a', '#5ce1ff', '#fff2cc', '#ff9f1c'];
+// String-lights wire: 1 SVG y-unit = 1 CSS px vertically, sagging between ends.
+const xmasWireY = (frac: number): number =>
+  3 + Math.sin(Math.PI * frac) * 13.5 + Math.sin(Math.PI * frac * 3 + 0.7) * 1.3;
+const XMAS_WIRE_PATH = Array.from({ length: 65 }, (_, i) => {
+  const frac = i / 64;
+  return `${i === 0 ? 'M' : 'L'}${(frac * 1000).toFixed(1)},${xmasWireY(frac).toFixed(2)}`;
+}).join(' ');
+
 const XMAS_BULBS: Array<{ style: CSSProperties; className: string }> = Array.from(
   { length: 18 },
-  (_, i) => ({
-    className: 'xmas-bulb',
-    style: {
-      left: `${((i + 0.5) / 18) * 100}%`,
-      color: XMAS_BULB_COLORS[i % XMAS_BULB_COLORS.length],
-      background: XMAS_BULB_COLORS[i % XMAS_BULB_COLORS.length],
-      animationDelay: `${-(i % 6) * 0.38}s`,
-      animationDuration: `${2.2 + (i % 4) * 0.35}s`,
-    },
-  }),
+  (_, i) => {
+    const frac = (i + 0.5) / 18;
+    const color = XMAS_BULB_COLORS[i % XMAS_BULB_COLORS.length];
+    return {
+      className: 'xmas-bulb',
+      style: {
+        left: `${(frac * 100).toFixed(2)}%`,
+        top: `${(xmasWireY(frac) + 1).toFixed(2)}px`,
+        color,
+        // Uneven twinkle: every bulb gets its own period, phase and dim floor.
+        animationDelay: `-${((i * 1.37 + (i % 5) * 0.41) % 4.8).toFixed(2)}s`,
+        animationDuration: `${(2.2 + ((i * 7) % 13) * 0.19).toFixed(2)}s`,
+        '--bulb-dim': `${(0.32 + ((i * 5) % 4) * 0.1).toFixed(2)}`,
+      } as CSSProperties,
+    };
+  },
 );
-
-const FLAKES: Array<{ style: CSSProperties; className: string }> = Array.from({ length: 44 }, (_, i) => {
-  const left = (i * 37.17 + 5) % 100;
-  const size = 2 + ((i * 7) % 5) + (i % 3) * 0.4;
-  const duration = 8.5 + ((i * 13) % 9);
-  const delay = -((i * 11.3) % 12);
-  const drift = ((i * 19) % 90) - 45;
-  const opacity = 0.35 + ((i * 23) % 45) / 100;
-  return {
-    className: 'snowflake',
-    style: {
-      left: `${left}%`,
-      width: `${size}px`,
-      height: `${size}px`,
-      opacity,
-      animationDuration: `${duration}s`,
-      animationDelay: `${delay}s`,
-      '--drift': `${drift}px`,
-    } as CSSProperties,
-  };
-});
 
 function readLocation(): { view: View; fallback: boolean; previewTree: boolean } {
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
@@ -189,12 +216,20 @@ export default function App() {
       />
       {christmas && (
         <>
+          <div
+            className={`xmas-sky ${view === 'landing' ? 'is-landing' : 'is-play'}`}
+            aria-hidden="true"
+            data-testid="xmas-sky"
+          />
           <div className="snowfall" aria-hidden="true" data-testid="snowfall">
             {FLAKES.map((f, i) => (
               <span key={i} className={f.className} style={f.style} />
             ))}
           </div>
           <div className="xmas-lights" aria-hidden="true" data-testid="xmas-lights">
+            <svg className="xmas-wire" viewBox="0 0 1000 24" preserveAspectRatio="none" aria-hidden="true">
+              <path d={XMAS_WIRE_PATH} />
+            </svg>
             {XMAS_BULBS.map((b, i) => (
               <span key={i} className={b.className} style={b.style} />
             ))}
